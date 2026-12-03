@@ -171,9 +171,9 @@ analysis is `runs/distortion-v1-analysis-02`.
 cmake -S . -B build-core -DSDF_WITH_CGAL=OFF
 cmake --build build-core --config Release --parallel 4
 ctest --test-dir build-core -C Release --output-on-failure
-.venv/Scripts/python.exe scripts/distortion_run.py runs/distortion-new --exe build-core/Release/sdf_distortion_bench.exe
-.venv/Scripts/python.exe scripts/distortion_analysis.py runs/distortion-new runs/distortion-new-analysis
-.venv/Scripts/python.exe scripts/distortion_report.py runs/distortion-new runs/distortion-new-analysis runs/distortion-new-report
+.venv/Scripts/python.exe scripts/distortion/distortion_run.py runs/distortion-new --exe build-core/Release/sdf_distortion_bench.exe
+.venv/Scripts/python.exe scripts/distortion/distortion_analysis.py runs/distortion-new runs/distortion-new-analysis
+.venv/Scripts/python.exe scripts/distortion/distortion_report.py runs/distortion-new runs/distortion-new-analysis runs/distortion-new-report
 ```
 
 Use new directories; interrupted/failed output is retained. Python requires

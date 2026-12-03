@@ -68,7 +68,31 @@ The [current complete-ray interpretation](docs/generalization-v2-current-interpr
 preserves those rounded-box and capsule comparisons but identifies fifteen
 previously missed higher-cap transition failures and increases the shell's
 verified crossing. Original v1 evidence remains intact. The separately declared
-[completed v2 compact mesh study](docs/generalization-v2/final/report.md) compares Q24 with strong compact controls on four fresh meshes (three reference qualified). See its [full matrix](docs/generalization-v2/final/matrix.csv) and [current commands](docs/generalization-v2/commands.md).
+[completed v2 compact mesh study](docs/generalization-v2/final/report.md) compares Q24 with
+strong compact controls on four fresh meshes (three reference qualified) under the
+[frozen final protocol](docs/generalization-v2-final-protocol.md). See its
+[full matrix](docs/generalization-v2/final/matrix.csv) and
+[current commands](docs/generalization-v2/commands.md).
+
+[Publication notes](docs/publication-notes.md) explain how the published bundles, path
+normalization and hash manifests relate to the original frozen evidence.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/`, `include/` | C++ library, benchmarks and study executables |
+| `tests/` | C++ unit tests (`test_*.cpp`, via CTest) and Python harness tests (`test_*.py`) |
+| `scripts/` | Python drivers, independent verifiers and report generators, one folder per study; see the [scripts index](scripts/README.md) |
+| `fixtures/` | Tracked synthetic meshes and probe points |
+| `docs/` | Study reports, protocols and frozen published evidence |
+
+Commit `09ff910` is the frozen publication snapshot: the exact scripts, numbered helper
+iterations and documents that produced and sealed the published evidence. Later commits
+reorganize and reformat the scripts and documents without changing experiments or evidence, so
+hash-bound replays of sealed runs should check out that commit. The docs
+[publication manifest](docs/PUBLICATION-SHA256SUMS.json) describes the Markdown as published
+there.
 
 ## Allocation objectives
 
@@ -157,7 +181,7 @@ generators set `-DCMAKE_BUILD_TYPE=Release`; executables are directly in `build/
 
 ```powershell
 # Four shapes, three fitting seeds, three byte caps; creates a new directory.
-python scripts\sweep.py --exe build\Release\sdf_bench.exe --out runs\development
+python scripts\core\sweep.py --exe build\Release\sdf_bench.exe --out runs\development
 
 # Read-only input mesh plus optional known-point x,y,z CSV.
 .\build\Release\sdf_bench.exe --mesh fixtures\thin_box.off --probes fixtures\thin_box_probes.csv --out runs\mesh-first
@@ -165,12 +189,12 @@ python scripts\sweep.py --exe build\Release\sdf_bench.exe --out runs\development
 # Optional plotting environment, independent of the C++ executable.
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-analysis.txt
-.\.venv\Scripts\python scripts\report.py runs\development
+.\.venv\Scripts\python scripts\core\report.py runs\development
 ```
 
 Open `runs/development/report.html` for figures and links to raw measurements.
 Benchmark and sweep commands refuse existing output directories. Plotting may be
-repeated to regenerate derived figures and summaries. `scripts/make_fixtures.py`
+repeated to regenerate derived figures and summaries. `scripts/core/make_fixtures.py`
 regenerates the tracked synthetic fixtures. `sdf_bench --help` lists all options.
 The sweep driver also accepts `--mesh`, `--probes` and `--slice-plane` and records
 input/executable hashes, source fingerprints and machine details for mesh runs.
@@ -208,21 +232,34 @@ Seeded sampling is repeatable within the recorded toolchain. The C++ standard
 library's normal distribution may generate different points on another compiler;
 cross-platform bitwise reproduction is not promised.
 
-## Research decisions and next milestone
+## Research status and open questions
 
-Current runs are development evidence. Fix settings before a held-out comparison;
-do not tune lambda on the final test matrix. The first hypothesis is that adaptive
-allocation improves local feature retention at small storage caps, accepting a
-possible query-speed or global-error cost. The second is that the sign penalty
-improves retention beyond MSE allocation, while potentially worsening error tails.
+The development hypotheses above have been carried through frozen, held-out studies: fixed
+settings were chosen on development data only, unseen thicknesses, orientations and meshes were
+evaluated with fresh fitting seeds, and surface topology, signed-ray dimensions and independent
+saved-output verification were added before any comparison was reported. The study sequence is,
+in order: [development](docs/development.md), [allocation](docs/allocation-study.md),
+[precision](docs/precision-study.md), [tail](docs/tail-study.md),
+[distortion](docs/distortion-study.md), [refinement](docs/refinement-study.md),
+[fidelity](docs/fidelity-study.md), [generalization v1](docs/generalization-v1/report.md) and
+the [v2 compact mesh comparison](docs/generalization-v2/final/report.md).
 
-Next, use development feature sizes 0.02, 0.04 and 0.08 to pick settings, then freeze
-them and evaluate unseen thicknesses 0.015, 0.03 and 0.06 with fresh fitting seeds.
-Include translated and rotated shapes to expose alignment dependence. Add stronger
-surface/3D topology measurements and more real closed meshes before making broad
-preservation claims. Subsequently add continuity constraints or quantized values
-only if measured failures justify them. A neural baseline can join the same
-accuracy-storage plots later, with tensor storage and CPU/GPU timing distinguished.
+Questions the completed evidence leaves open:
+
+- All three reference-qualified real meshes failed the v1 joint gates, and the old-mesh
+  diagnostic found a missed interval even in depth-12 unquantized trilinear interpolation. The
+  v2 compact candidate changes the representation family (explicit quantized triangles with a
+  BVH); it is not an allocation or interpolation improvement.
+- Fish remained reference unresolved in the v2 suite and Penguin in v1, so neither counts as a
+  qualified comparison.
+- Compact queries cost more than interpolation, and batch sizes differ across families, so no
+  cross-family speed ratio is claimed.
+- A neural baseline could join the same accuracy-storage comparison, with tensor storage and
+  CPU/GPU timing reported separately.
+
+Any further intervention needs a new declared protocol before fitting held-out data; the
+[current interpretation](docs/generalization-v2-current-interpretation.md) records how earlier
+results stand after the corrected complete-ray assessment.
 
 Evidence records what was actually run; no novelty or universal improvement is
 claimed.

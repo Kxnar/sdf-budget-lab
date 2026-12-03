@@ -94,10 +94,10 @@ experiment would require a new protocol, not retrospective tuning of this run.
 cmake -S . -B build-core -DSDF_WITH_CGAL=OFF
 cmake --build build-core --config Release --parallel 4
 ctest --test-dir build-core -C Release --output-on-failure
-python scripts/precision_evidence.py runs/precision-new --run --exe build-core/Release/sdf_precision_bench.exe --archive runs/precision-new-archive
-python scripts/precision_evidence.py runs/precision-new-archive --verify-archives
+python scripts/precision/precision_evidence.py runs/precision-new --run --exe build-core/Release/sdf_precision_bench.exe --archive runs/precision-new-archive
+python scripts/precision/precision_evidence.py runs/precision-new-archive --verify-archives
 # Optional scientific plots: Python with numpy and matplotlib
-python scripts/precision_plots.py runs/precision-new runs/precision-new-archive
+python scripts/precision/precision_plots.py runs/precision-new runs/precision-new-archive
 ```
 
 All three local suites pass, including **25,578 precision/surface checks**:
@@ -117,7 +117,7 @@ executable, and SHA-256 manifests. The split archives keep each file below
 100 MB. Verify the publication with:
 
 ```powershell
-python scripts/precision_evidence.py docs/precision-v1 --verify-archives
+python scripts/precision/precision_evidence.py docs/precision-v1 --verify-archives
 ```
 
 This implements upgrades 1 and 3. CVaR99 is measured here but is not the

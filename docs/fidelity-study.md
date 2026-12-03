@@ -183,8 +183,8 @@ This is a same-machine, same-toolchain reproduction, not an external replication
 
 ```powershell
 # Use fresh output directories; selection is already frozen.
-.venv/Scripts/python.exe scripts/fidelity_run.py runs/fidelity-new --k 128 --penalty 0.001 --quadrature 4 --seed 140 --frozen runs/fidelity-frozen/selection.json
-.venv/Scripts/python.exe scripts/fidelity_verify.py runs/fidelity-new runs/fidelity-new-verified
+.venv/Scripts/python.exe scripts/fidelity/fidelity_run.py runs/fidelity-new --k 128 --penalty 0.001 --quadrature 4 --seed 140 --frozen runs/fidelity-frozen/selection.json
+.venv/Scripts/python.exe scripts/fidelity/fidelity_verify.py runs/fidelity-new runs/fidelity-new-verified
 
 # Rebuild from the immutable source snapshot, outside that snapshot.
 cmake -S runs/fidelity-final-source -B runs/fidelity-rebuild-new -DSDF_WITH_CGAL=OFF

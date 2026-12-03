@@ -56,8 +56,8 @@ fingerprints and selected figures. Full slices and leaf rectangles remain in
 the ignored local `runs/` directories and can be regenerated.
 
 ```powershell
-python scripts\sweep.py --exe build-core\Release\sdf_bench.exe --out runs\analytic-reproduction --features 0.04
-python scripts\report.py runs\analytic-reproduction
+python scripts\core\sweep.py --exe build-core\Release\sdf_bench.exe --out runs\analytic-reproduction --features 0.04
+python scripts\core\report.py runs\analytic-reproduction
 ```
 
 The analytic measurements use the CGAL-disabled executable: it isolates the
@@ -106,8 +106,8 @@ pilot validates curved input and exposes a remaining failure; it does not
 establish topology preservation or multi-seed performance on meshes.
 
 ```powershell
-python scripts\sweep.py --exe build\Release\sdf_bench.exe --out runs\wall-reproduction --mesh fixtures\thin_box.off --probes fixtures\thin_box_probes.csv --seeds 0,1,2 --budgets 8192,32768 --train 4096 --test 4096 --slice-size 129
-python scripts\sweep.py --exe build\Release\sdf_bench.exe --out runs\curved-reproduction --mesh fixtures\torus.off --probes fixtures\torus_probes.csv --seeds 0 --budgets 32768 --train 2048 --test 2048 --slice-size 129 --slice-plane xy
+python scripts\core\sweep.py --exe build\Release\sdf_bench.exe --out runs\wall-reproduction --mesh fixtures\thin_box.off --probes fixtures\thin_box_probes.csv --seeds 0,1,2 --budgets 8192,32768 --train 4096 --test 4096 --slice-size 129
+python scripts\core\sweep.py --exe build\Release\sdf_bench.exe --out runs\curved-reproduction --mesh fixtures\torus.off --probes fixtures\torus_probes.csv --seeds 0 --budgets 32768 --train 2048 --test 2048 --slice-size 129 --slice-plane xy
 ```
 
 ## Next decision
