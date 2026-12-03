@@ -87,6 +87,9 @@ normalization and hash manifests relate to the original frozen evidence.
 | `fixtures/` | Tracked synthetic meshes and probe points |
 | `docs/` | Study reports, protocols and frozen published evidence |
 
+See [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) for contributor and agent guidance.
+Enable the repository pre-commit hook with `git config core.hooksPath .githooks`.
+
 Commit `09ff910` is the frozen publication snapshot: the exact scripts, numbered helper
 iterations and documents that produced and sealed the published evidence. Later commits
 reorganize and reformat the scripts and documents without changing experiments or evidence, so

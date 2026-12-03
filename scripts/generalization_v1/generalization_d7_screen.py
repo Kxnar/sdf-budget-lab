@@ -98,7 +98,7 @@ def main():
                 original_screen_sha256=sha(previous / "SCREEN_FROZEN.json"),
                 executable_sha256=sha(exe),
                 source_sha256={
-                    str(p.relative_to(ROOT)): sha(p)
+                    p.relative_to(ROOT).as_posix(): sha(p)
                     for p in [
                         source_file("src/generalization_benchmark.cpp"),
                         *generalization_driver_sources(),

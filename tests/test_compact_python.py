@@ -21,16 +21,17 @@ from generalization_common import mesh_topology
 class Compact(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        env_exe = os.environ.get("SDF_COMPACT_TESTS_EXE")
+        if env_exe:
+            exe = Path(env_exe).resolve()
+        else:
+            exe = (
+                Path(__file__).resolve().parents[1]
+                / "build-generalization-v2-core/Release/sdf_compact_tests.exe"
+            ).resolve()
+            if not exe.exists():
+                raise unittest.SkipTest("Native compact test build not available")
         cls.temp = tempfile.TemporaryDirectory(prefix="compact-tests-")
-        exe = Path(
-            os.environ.get(
-                "SDF_COMPACT_TESTS_EXE",
-                str(
-                    Path(__file__).resolve().parents[1]
-                    / "build-generalization-v2-core/Release/sdf_compact_tests.exe"
-                ),
-            )
-        ).resolve()
         subprocess.run([str(exe), cls.temp.name], check=True)
         cls.fields = {
             i: decode((Path(cls.temp.name) / f"{i}.bin").read_bytes()) for i in range(1, 6)

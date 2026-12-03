@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+
+# Git for Windows may find a Microsoft Store alias for python3 before Python itself.
+if python3 -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+    python_command=python3
+elif python -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+    python_command=python
+else
+    echo 'pre-commit requires Python 3 on PATH.' >&2
+    exit 1
+fi
+
+exec "$python_command" - <<'PYTHON'
+import ast
+import os
+import re
+import subprocess
+import sys
+
+MAX_SIZE = 5 * 1024 * 1024
+ARTIFACT_SUFFIXES = (".zip", ".tar.gz", ".exe", ".obj", ".pdb", ".lib", ".dll", ".so", ".log")
+SOURCE_DIRS = {"core", "compact", "apps"}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def violation(path):
+    parts = path.split("/")
+    root, name = parts[0], parts[-1].lower()
+    if root == "src" and name.endswith((".cpp", ".hpp")):
+        if len(parts) == 2 or parts[1] not in SOURCE_DIRS:
+            return "put C++ source under src/core/, src/compact/, or src/apps/"
+    if root == "scripts" and name.endswith(".py"):
+        if len(parts) == 2:
+            return "put Python scripts under scripts/<study>/"
+        if re.search(r"_amended|[2-9]\.py$", name):
+            return "edit the original script in place"
+    if len(parts) > 1 and (root in {"runs", ".venv"} or root.startswith("build")):
+        return "keep local artifacts and virtual environments out of Git"
+    if name.endswith(ARTIFACT_SUFFIXES):
+        return "keep archives, compiled artifacts, and logs out of Git"
+
+    staged = ":" + path
+    if int(git("cat-file", "-s", staged)) > MAX_SIZE:
+        return "staged file exceeds 5 MiB"
+    if root in {"scripts", "tests"} and name.endswith(".py"):
+        try:
+            tree = ast.parse(git("cat-file", "blob", staged), filename=path)
+        except SyntaxError as error:
+            return f"cannot parse staged Python at line {error.lineno}: {error.msg}"
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
+                return f"replace the star import on line {node.lineno} with explicit imports"
+    return None
+
+
+# Check added, modified, and type-changed paths. A rename counts as a new destination.
+paths = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z", "--")
+failed = False
+for raw_path in paths.split(b"\0"):
+    if raw_path:
+        path = os.fsdecode(raw_path)
+        reason = violation(path)
+        if reason:
+            print(f"pre-commit: {path!r}: {reason}", file=sys.stderr)
+            failed = True
+sys.exit(failed)
+PYTHON
