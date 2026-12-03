@@ -1,6 +1,27 @@
-.deps/
+# Build trees and local dependency installs
 build*/
-__pycache__/
-.venv/
+.deps/
+out/
+
+# Experiment outputs (large, regenerated or archived separately)
 runs/
 cv/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

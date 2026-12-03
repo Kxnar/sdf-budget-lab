@@ -157,14 +157,14 @@ tail smoke run; remote CI has not been observed.
 cmake -S . -B build-core -DSDF_WITH_CGAL=OFF
 cmake --build build-core --config Release --parallel 4
 ctest --test-dir build-core -C Release --output-on-failure
-python scripts/tail_run.py runs/tail-resolution-new --exe build-core/Release/sdf_tail_bench.exe --stage resolution
-python scripts/tail_run.py runs/tail-development-new --exe build-core/Release/sdf_tail_bench.exe --stage development
+python scripts/tail/tail_run.py runs/tail-resolution-new --exe build-core/Release/sdf_tail_bench.exe --stage resolution
+python scripts/tail/tail_run.py runs/tail-development-new --exe build-core/Release/sdf_tail_bench.exe --stage development
 # For this frozen protocol; do not reselect the grid from final results.
-python scripts/tail_run.py runs/tail-evaluation-new --exe build-core/Release/sdf_tail_bench.exe --stage evaluation --grid 9
+python scripts/tail/tail_run.py runs/tail-evaluation-new --exe build-core/Release/sdf_tail_bench.exe --stage evaluation --grid 9
 # Python with NumPy; add Matplotlib for figures.
-python scripts/tail_evidence.py runs/tail-resolution-new runs/tail-development-new runs/tail-evaluation-new --publish runs/tail-archive-new
-python scripts/tail_plots.py runs/tail-resolution-new runs/tail-evaluation-new runs/tail-figures-new
-python scripts/tail_evidence.py docs/tail-v1 --verify-archives
+python scripts/tail/tail_evidence.py runs/tail-resolution-new runs/tail-development-new runs/tail-evaluation-new --publish runs/tail-archive-new
+python scripts/tail/tail_plots.py runs/tail-resolution-new runs/tail-evaluation-new runs/tail-figures-new
+python scripts/tail/tail_evidence.py docs/tail-v1 --verify-archives
 ```
 
 The [evidence index](tail-v1/index.html) links summaries, recovery thresholds,

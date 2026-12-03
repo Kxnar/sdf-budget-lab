@@ -81,8 +81,8 @@ Run a Release build and CTest, then:
 
 ```powershell
 .\build-core\Release\sdf_allocation_bench.exe --out runs\allocation-study-v1
-python scripts\allocation_report.py runs\allocation-study-v1 --exe build-core\Release\sdf_allocation_bench.exe
-python scripts\verify_allocation.py runs\allocation-study-v1
+python scripts\allocation\allocation_report.py runs\allocation-study-v1 --exe build-core\Release\sdf_allocation_bench.exe
+python scripts\allocation\verify_allocation.py runs\allocation-study-v1
 ```
 
 The executable refuses an existing output directory and flushes partial CSVs;
@@ -149,7 +149,7 @@ See [the full report](allocation-v1/report.html), [paired gaps](allocation-v1/pa
 and [the frozen evidence archive](allocation-v1/evidence.zip). The ZIP preserves
 all 270 fitting/evaluation point files, candidate losses, selected splits, raw
 timings, metrics and source snapshots with a SHA-256 manifest. Verify without
-unpacking using `python scripts/verify_allocation.py docs/allocation-v1/evidence.zip`.
+unpacking using `python scripts/allocation/verify_allocation.py docs/allocation-v1/evidence.zip`.
 The outer `SHA256SUMS` also covers the ZIP and readable report files. Reproduce
 an archive by adding `--archive NEW_DIRECTORY` to the report command.
 

@@ -144,11 +144,11 @@ No model or allocation settings changed between those verification passes.
 cmake -S . -B build-core -DSDF_WITH_CGAL=OFF
 cmake --build build-core --config Release --parallel 4
 ctest --test-dir build-core -C Release --output-on-failure
-.venv/Scripts/python.exe scripts/refinement_run.py runs/refinement-new-dev --exe build-core/Release/sdf_refinement_bench.exe --development
-.venv/Scripts/python.exe scripts/refinement_select.py runs/refinement-new-dev runs/refinement-new-selection
-.venv/Scripts/python.exe scripts/refinement_run.py runs/refinement-new --exe build-core/Release/sdf_refinement_bench.exe --selection runs/refinement-new-selection/selection.json
-.venv/Scripts/python.exe scripts/refinement_analysis.py runs/refinement-new runs/refinement-new-analysis
-.venv/Scripts/python.exe scripts/refinement_report.py runs/refinement-new runs/refinement-new-analysis runs/refinement-new-dev runs/refinement-new-selection runs/refinement-new-report
+.venv/Scripts/python.exe scripts/refinement/refinement_run.py runs/refinement-new-dev --exe build-core/Release/sdf_refinement_bench.exe --development
+.venv/Scripts/python.exe scripts/refinement/refinement_select.py runs/refinement-new-dev runs/refinement-new-selection
+.venv/Scripts/python.exe scripts/refinement/refinement_run.py runs/refinement-new --exe build-core/Release/sdf_refinement_bench.exe --selection runs/refinement-new-selection/selection.json
+.venv/Scripts/python.exe scripts/refinement/refinement_analysis.py runs/refinement-new runs/refinement-new-analysis
+.venv/Scripts/python.exe scripts/refinement/refinement_report.py runs/refinement-new runs/refinement-new-analysis runs/refinement-new-dev runs/refinement-new-selection runs/refinement-new-report
 ```
 
 Use new directories. NumPy and Matplotlib use the existing analysis environment.

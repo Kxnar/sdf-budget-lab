@@ -1,2 +1,33 @@
+# Normalize source, scripts, configuration and Markdown to LF.
+*             text=auto
+*.cpp         text eol=lf
+*.hpp         text eol=lf
+*.h           text eol=lf
+*.py          text eol=lf
+*.md          text eol=lf
+*.txt         text eol=lf
+*.json        text eol=lf
+*.toml        text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+*.cmake       text eol=lf
+CMakeLists.txt text eol=lf
+*.sh          text eol=lf
+*.ps1         text eol=crlf
+
+# Binary artifacts.
+*.zip         binary
+*.png         binary
+*.pdf         binary
+*.jpg         binary
+*.bin         binary
+*.exe         binary
+*.dll         binary
+
 # Frozen evidence must retain exactly the bytes recorded in its hash manifest.
-docs/** -text whitespace=cr-at-eol
+# This rule comes last so it overrides the text rules above for everything under docs/.
+docs/**       -text whitespace=cr-at-eol
+
+# Study write-ups under docs/ that are edited as ordinary Markdown.
+docs/*.md                         text eol=lf
+docs/generalization-v2/commands.md text eol=lf

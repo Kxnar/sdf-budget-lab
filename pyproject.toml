@@ -1,0 +1,30 @@
+# Formatting and lint settings for the Python study scripts and tests.
+# The native library and benchmarks are built with CMake; see README.md.
+#
+#   python -m black scripts tests
+#   python -m ruff check scripts tests
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+# Splits long string literals into implicit concatenations.
+preview = true
+enable-unstable-feature = ["string_processing"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs", "runs", "build*", ".deps"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+# Long HTML/Markdown templates and compact numeric names are intentional.
+ignore = ["E501", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts put scripts/common on sys.path before importing shared helpers.
+"scripts/**/*.py" = ["E402"]
+"tests/*.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["numpy", "matplotlib", "mpl_toolkits"]
