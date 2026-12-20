@@ -17,6 +17,7 @@ from generalization_common import check_hashes, csv_write, json_write, manifest,
 from generalization_prepare import create_reference
 from generalization_verify import verify_job
 from hashing import sha
+from verification import require
 
 CAPS = [1024 * x for x in (8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256)]
 POLICIES = [dict(k=128, lambda_=0.001, global_quadrature=0, covered_ranking=0)]
@@ -40,9 +41,10 @@ def run_job(base, g, seed, exe, policy):
     if (folder / "COMPLETE").exists():
         check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
         return
-    assert (
-        not folder.exists()
-    ), "Incomplete development evidence retained; use separate named screen attempt"
+    require(
+        (not folder.exists()),
+        "Incomplete development evidence retained; use separate named screen attempt",
+    )
     with (folder.parent / (folder.name + ".log")).open("w") as log:
         result = subprocess.run(
             [
@@ -72,7 +74,7 @@ def run_job(base, g, seed, exe, policy):
         ),
     )
     json_write(folder / "SHA256SUMS.json", manifest(folder))
-    assert result.returncode == 0
+    require(result.returncode == 0)
 
 
 def native_pass(base, g, seed):
@@ -198,7 +200,7 @@ def main():
             ),
         )
     else:
-        assert json.loads(declaration.read_text())["policies"] == POLICIES
+        require(json.loads(declaration.read_text())["policies"] == POLICIES)
     geometries = []
     for i, (shape, feature) in enumerate(
         [

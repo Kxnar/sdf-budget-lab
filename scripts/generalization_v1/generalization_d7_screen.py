@@ -15,6 +15,7 @@ from generalization_common import cache_identity, check_hashes, csv_write, json_
 from generalization_screen import link_reference, rank_policy
 from generalization_verify import verify_job
 from hashing import sha
+from verification import require
 
 CAPS = [1024 * x for x in (8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256)]
 
@@ -26,7 +27,7 @@ def job(base, g, seed, exe, out):
     if (folder / "COMPLETE").exists():
         check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
         return
-    assert not folder.exists()
+    require(not folder.exists())
     cache = out / "shared-cache" / (g["id"] + ".bin")
     identity = cache_identity(g, ref / "geometry.txt")
     command = [
@@ -61,7 +62,8 @@ def job(base, g, seed, exe, out):
         ),
     )
     json_write(folder / "SHA256SUMS.json", manifest(folder))
-    assert result.returncode == 0, (folder.parent / (folder.name + ".log")).read_text()
+    if result.returncode != 0:
+        raise AssertionError((folder.parent / (folder.name + ".log")).read_text())
 
 
 def main():
@@ -116,9 +118,10 @@ def main():
             ),
         )
     else:
-        assert json.loads(declaration.read_text())["policies"] == policies and json.loads(
-            declaration.read_text()
-        )["executable_sha256"] == sha(exe)
+        require(
+            json.loads(declaration.read_text())["policies"] == policies
+            and json.loads(declaration.read_text())["executable_sha256"] == sha(exe)
+        )
     source = out / "source"
     if not source.exists():
         source.mkdir()

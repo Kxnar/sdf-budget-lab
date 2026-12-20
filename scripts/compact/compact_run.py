@@ -16,6 +16,7 @@ from script_paths import ROOT, script_path
 from compact_verify import verify
 from generalization_common import CAPS, csv_write, json_write, manifest, reference_dir, rows
 from hashing import sha
+from verification import require
 
 CODECS = {"f64": 1, "f32": 2, "Q24": 3, "Q28": 4, "XOR32": 5}
 DEVELOPMENT = ("12_goathead", "14_spot", "15_brucewick")
@@ -49,11 +50,12 @@ def snapshot(out, exe):
         declaration_sha256=sha(ROOT / "runs/generalization-v2/COMPACT-DECLARATION.json"),
     )
     if (out / "SOURCE.json").exists():
-        assert (
-            json.loads((out / "SOURCE.json").read_text()) == identity
-        ), "Changed native/evaluator/source; preserve old run and use frozen source to resume"
+        require(
+            (json.loads((out / "SOURCE.json").read_text()) == identity),
+            "Changed native/evaluator/source; preserve old run and use frozen source to resume",
+        )
     else:
-        assert not target.exists()
+        require(not target.exists())
         target.mkdir(parents=True)
         for name in identity["sources"]:
             dest = target / name
@@ -171,13 +173,14 @@ def main():
             )
             saved = out / "jobs" / f"{geometry}_{name}.json"
             if saved.exists():
-                assert json.loads(saved.read_text()) == job_identity
+                require(json.loads(saved.read_text()) == job_identity)
             else:
                 json_write(saved, job_identity)
             if not (job / "COMPLETE").exists():
-                assert (
-                    not job.exists()
-                ), "Incomplete attempt preserved; explicit investigation required"
+                require(
+                    (not job.exists()),
+                    "Incomplete attempt preserved; explicit investigation required",
+                )
                 command = [str(exe), str(ref / "geometry.txt"), str(ref), str(job), str(codec)]
                 if check_surface:
                     command.append("--surface-check")
@@ -225,7 +228,7 @@ def main():
             csv_write(out / "matrix.partial.csv", matrix)
             print("verified", geometry, name, a["status"], a["actual_bytes"], flush=True)
     if not args.geometry and not args.codec:
-        assert len(assessments) == 15 and len(matrix) == 195
+        require(len(assessments) == 15 and len(matrix) == 195)
         csv_write(out / "matrix.csv", matrix)
         winner = selection(out, assessments)
         json_write(

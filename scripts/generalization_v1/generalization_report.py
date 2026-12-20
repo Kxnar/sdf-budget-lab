@@ -22,6 +22,7 @@ from generalization_common import (
     rows,
 )
 from hashing import sha
+from verification import require
 
 
 def median(values):
@@ -264,11 +265,12 @@ def main():
             if int(r["cap"]) == item["cap"]
         ]
         fresh_batches = [r for r in rows(folder / "timing.csv") if int(r["cap"]) == item["cap"]]
-        assert len(batches) == 9 and all(math.isfinite(v) and v > 0 for v in batches)
-        assert sorted(int(r["repeat"]) for r in fresh_batches) == list(range(9))
-        assert (
-            len({r["checksum"] for r in native_batches + fresh_batches}) == 1
-        ), "Query checksum changed in reproduction"
+        require(len(batches) == 9 and all(math.isfinite(v) and v > 0 for v in batches))
+        require(sorted(int(r["repeat"]) for r in fresh_batches) == list(range(9)))
+        require(
+            (len({r["checksum"] for r in native_batches + fresh_batches}) == 1),
+            "Query checksum changed in reproduction",
+        )
         label = float((folder / "label_seconds.txt").read_text())
         build = label + sum(
             float(row[k])

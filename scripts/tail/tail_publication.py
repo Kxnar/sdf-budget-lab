@@ -23,10 +23,13 @@ def main():
         shutil.copy2(a.figures / name, a.publication / name)
     for name in (
         "tail_run.py",
+        "study_run.py",
         "tail_evidence.py",
         "tail_plots.py",
         "tail_publication.py",
         "hashing.py",
+        "verification.py",
+        "script_paths.py",
     ):
         shutil.copy2(script_path(name), a.publication / name)
     archives = json.loads((a.publication / "ARCHIVES.json").read_text())

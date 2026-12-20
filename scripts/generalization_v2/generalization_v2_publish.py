@@ -15,6 +15,7 @@ from script_paths import ROOT, script_path
 from generalization_common import check_hashes, csv_write, json_write, manifest, rows
 from generalization_v2_reproduce import selection, verified_identity
 from hashing import sha
+from verification import require
 
 
 def base_document(text):
@@ -24,18 +25,18 @@ def base_document(text):
 def completed_reproduction(d, f, r):
     expected = [(g["id"], s, m, caps) for g, s, m, caps in selection(d, f)]
     actual = [(x["geometry"], x["seed"], x["method"], x["caps"]) for x in r["records"]]
-    assert r["jobs"] == len(actual) == len(expected) and actual == expected
+    require(r["jobs"] == len(actual) == len(expected) and actual == expected)
     # Sealed records hash the reproduction helper as it was when sealed (commit 09ff910).
-    assert r["helper_sha256"] == sha(script_path("generalization_v2_reproduce.py"))
+    require(r["helper_sha256"] == sha(script_path("generalization_v2_reproduce.py")))
     for x in r["records"]:
         target = d / "reproduction-amended3" / f"{x['geometry']}_{x['seed']}_{x['method']}"
         proc = json.loads((target / "PROCESS.json").read_text())
-        assert (
+        require(
             (target / "COMPLETE").exists()
             and proc["exit_code"] == 0
             and not proc["resource_unresolved"]
         )
-        assert proc["guard_bytes"] == 1610612736 and x["exact_field_and_predictions"] is True
+        require(proc["guard_bytes"] == 1610612736 and x["exact_field_and_predictions"] is True)
     return dict(jobs=len(actual), observed_zero_exits=len(actual), selection_exact=True)
 
 
@@ -48,22 +49,23 @@ def main():
     f = json.loads((d / "FROZEN.json").read_text())
     out = ROOT / "docs/generalization-v2/final"
     r = json.loads((d / "REPRODUCED-AMENDED.json").read_text())
-    assert r["frozen_sha256"] == sha(d / "FROZEN.json") and r[
-        "verification_manifest_sha256"
-    ] == sha(d / "verification/SHA256SUMS.json")
+    require(
+        r["frozen_sha256"] == sha(d / "FROZEN.json")
+        and r["verification_manifest_sha256"] == sha(d / "verification/SHA256SUMS.json")
+    )
     check_hashes(
         d / "reproduction-amended3",
         json.loads((d / "reproduction-amended3/SHA256SUMS.json").read_text()),
     )
     completed = completed_reproduction(d, f, r)
     amendment = json.loads((d / "REPORTING-AMENDMENT-10.json").read_text())
-    assert amendment["frozen_sha256"] == sha(d / "FROZEN.json")
+    require(amendment["frozen_sha256"] == sha(d / "FROZEN.json"))
     # The sealed amendment binds helper bytes by their historical file names (for example
     # generalization_v2_figures3.py). Those exact files are preserved at commit 09ff910; replay
     # this check from that commit.
     for name, h in amendment["helpers"].items():
-        assert sha(script_path(name)) == h
-    assert amendment["commands_sha256"] == sha(ROOT / "docs/generalization-v2/commands.md")
+        require(sha(script_path(name)) == h)
+    require(amendment["commands_sha256"] == sha(ROOT / "docs/generalization-v2/commands.md"))
     assessments = {}
     for g in f["geometries"]:
         for m in ("compact_f64", "compact_f32", "compact_Q24"):
@@ -92,7 +94,7 @@ def main():
         "BOUNDARY-RERUN-VERIFIED.json",
     ):
         source = d / name if (d / name).exists() else ROOT / "runs/generalization-v2" / name
-        assert source.exists(), f"Missing required publication provenance: {source}"
+        require(source.exists(), f"Missing required publication provenance: {source}")
         shutil.copy2(source, out / name)
     shutil.copy2(
         ROOT / "runs/generalization-v2/compact-development-v2/SELECTION.json",
@@ -104,7 +106,7 @@ def main():
         for x in comparisons
         if x["comparator"] == "compact_envelope" and x["saving_percent"] != ""
     ]
-    assert len(finite) == 3
+    require(len(finite) == 3)
     median = float(np.median(finite))
     low = min(finite)
     high = max(finite)
@@ -161,7 +163,7 @@ def main():
             ):
                 source = d / folder / f"{g['id']}_0_{m}" / "timing.csv"
                 rr = rows(source)
-                assert len(rr) == 9 and all(int(x["count"]) == 4096 for x in rr)
+                require(len(rr) == 9 and all(int(x["count"]) == 4096 for x in rr))
                 us = [float(x["ns"]) / 1000 for x in rr]
                 batches.extend(
                     dict(

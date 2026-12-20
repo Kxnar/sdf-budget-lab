@@ -192,34 +192,24 @@ int main(int argc, char** argv) {
                             copy.bytes = sizeof(PackedField) + 4 * copy.branches +
                                          36 * (copy.leaves[0] + copy.leaves[1] + copy.leaves[2]);
                             PackedField float_copy(tree, copy);
-                            volatile double sink = 0;
-                            auto time = [&](const PackedField& f) {
-                                auto ts = Clock::now();
-                                double sum = 0;
-                                for (const auto& s : uniform) {
-                                    sum += f.query(s.point);
-                                }
-                                sink = sum;
-                                return std::pair<double, double>{seconds(ts) * 1e9 / uniform.size(),
-                                                                 sum};
-                            };
-                            time(field);
-                            time(float_copy);
+                            auto packed_query = [&](Vec3 p) { return field.query(p); };
+                            auto float_query = [&](Vec3 p) { return float_copy.query(p); };
+                            warm_queries(packed_query, uniform);
+                            warm_queries(float_query, uniform);
                             for (unsigned repeat = 0; repeat < 3; ++repeat) {
-                                std::pair<double, double> compressed, reference;
+                                QueryBatch compressed, reference;
                                 if (repeat % 2) {
-                                    reference = time(float_copy);
-                                    compressed = time(field);
+                                    reference = measure_query_batch(float_query, uniform);
+                                    compressed = measure_query_batch(packed_query, uniform);
                                 } else {
-                                    compressed = time(field);
-                                    reference = time(float_copy);
+                                    compressed = measure_query_batch(packed_query, uniform);
+                                    reference = measure_query_batch(float_query, uniform);
                                 }
                                 timings << prefix << ',' << budget << ',' << methods[m] << ','
-                                        << repeat << ',' << compressed.first << ','
-                                        << reference.first << ',' << compressed.second << ','
-                                        << reference.second << ',' << pack_time << '\n';
+                                        << repeat << ',' << compressed.ns_per_query << ','
+                                        << reference.ns_per_query << ',' << compressed.checksum
+                                        << ',' << reference.checksum << ',' << pack_time << '\n';
                             }
-                            (void)sink;
                             timings.flush();
                             for (const auto& set :
                                  std::vector<std::pair<std::string, const Samples*>>{

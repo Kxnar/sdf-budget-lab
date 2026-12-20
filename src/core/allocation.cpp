@@ -173,9 +173,7 @@ double AllocatedField::query(Vec3 p) const {
     Index v = 0;
     Box b = domain_;
     while (nodes_[v].first_child) {
-        const auto c = b.octant(p);
-        v = nodes_[v].first_child + c;
-        b = b.child(c);
+        v = nodes_[v].first_child + b.descend(p);
     }
     return interpolate(nodes_[v].values, b, p);
 }

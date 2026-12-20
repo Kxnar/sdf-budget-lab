@@ -11,12 +11,6 @@
 namespace sdf::bench {
 namespace fs = std::filesystem;
 
-template <class T> void binary(const fs::path& p, const T* v, std::size_t n) {
-    std::ofstream f(p, std::ios::binary);
-    f.exceptions(std::ios::badbit | std::ios::failbit);
-    f.write(reinterpret_cast<const char*>(v), std::streamsize(n * sizeof(T)));
-}
-
 struct Key {
     std::array<std::uint64_t, 3> bits;
 
@@ -135,15 +129,4 @@ class MemoizingOracle final : public Oracle {
                 std::streamsize(added_.size() * sizeof(Sample)));
     }
 };
-
-inline Samples load(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary | std::ios::ate);
-    if (!f || std::size_t(f.tellg()) % sizeof(Sample)) {
-        throw std::runtime_error("Bad samples");
-    }
-    Samples s(std::size_t(f.tellg()) / sizeof(Sample));
-    f.seekg(0);
-    f.read(reinterpret_cast<char*>(s.data()), std::streamsize(s.size() * sizeof(Sample)));
-    return s;
-}
 } // namespace sdf::bench

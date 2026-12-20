@@ -11,6 +11,7 @@ import script_paths  # noqa: F401
 # isort: split
 from hashing import sha
 from tail_evidence import hashes, rows, write_csv
+from verification import require, require_completed
 
 
 def main():
@@ -22,21 +23,23 @@ def main():
         raise ValueError("Use new selection directory")
     hashes(a.development)
     hashes(a.development.with_name(a.development.name + "-source"))
-    assert (a.development / "COMPLETE").exists()
-    assert (a.development / "EXIT_CODE").read_text() == "0"
+    require_completed(a.development)
     data = rows(a.development / "development.csv")
-    assert len(data) == 56
+    require(len(data) == 56)
     keys = {(r["shape"], r["feature"], r["seed"]) for r in data}
-    assert len(keys) == 8
+    require(len(keys) == 8)
     comparisons = []
     for k in (32, 64, 128, 256, 512, 1024):
         excess = []
         for key in keys:
             case = [r for r in data if (r["shape"], r["feature"], r["seed"]) == key]
             case.sort(key=lambda r: int(r["k"]))
-            assert [int(r["k"]) for r in case] == [0, 32, 64, 128, 256, 512, 1024]
-            assert all(
-                float(b["fit_sse"]) <= float(c["fit_sse"]) + 1e-12 for c, b in zip(case, case[1:])
+            require([int(r["k"]) for r in case] == [0, 32, 64, 128, 256, 512, 1024])
+            require(
+                all(
+                    float(b["fit_sse"]) <= float(c["fit_sse"]) + 1e-12
+                    for c, b in zip(case, case[1:])
+                )
             )
             chosen = next(r for r in case if int(r["k"]) == k)
             reference = float(case[-1]["fit_sse"])

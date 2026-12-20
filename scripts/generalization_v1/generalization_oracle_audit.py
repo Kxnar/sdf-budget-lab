@@ -15,6 +15,7 @@ from script_paths import ROOT
 from generalization_common import brute_mesh, json_write, manifest, obj
 from generalization_prepare import mesh_rays, write_spec
 from hashing import sha
+from verification import require
 
 
 def main():
@@ -99,7 +100,7 @@ def main():
                 )
         exact_samples = np.fromfile(folder / "epeck.bin", dtype="<f8").reshape(-1, 4)
         fast = np.fromfile(folder / "epick.bin", dtype="<f8")
-        assert len(exact_samples) == len(fast) == len(points) + 8192
+        require(len(exact_samples) == len(fast) == len(points) + 8192)
         delta = np.abs(exact_samples[:, 3] - fast)
         band = 1e-9
         away = np.abs(exact_samples[:, 3]) > band
@@ -150,7 +151,7 @@ def main():
             native["epeck_seconds"] / native["epick_seconds"],
             flush=True,
         )
-    assert len(results) == 4
+    require(len(results) == 4)
     json_write(
         audit / "SUMMARY.json",
         dict(
@@ -163,7 +164,7 @@ def main():
             ),
         ),
     )
-    assert all(r["passed"] for r in results), "Fast oracle not eligible"
+    require(all(r["passed"] for r in results), "Fast oracle not eligible")
 
 
 if __name__ == "__main__":

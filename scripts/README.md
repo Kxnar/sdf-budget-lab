@@ -27,6 +27,8 @@ provides `ROOT`, `script_path(name)` and `source_file(path)`. Nothing needs inst
 |---|---|
 | [`script_paths.py`](common/script_paths.py) | Repository root, cross-folder imports, script and native-source lookup |
 | [`hashing.py`](common/hashing.py) | Streaming SHA-256 used by every evidence writer and verifier |
+| [`verification.py`](common/verification.py) | Explicit checks that stay active under `python -O` |
+| [`study_run.py`](common/study_run.py) | Source snapshots, exit codes and manifests for tail, distortion, refinement and fidelity runs |
 | [`generalization_common.py`](common/generalization_common.py) | Generalization protocol utilities: methods, caps, exact SDFs, decoders, manifests |
 
 ### First development sweep: `core/` ([report](../docs/development.md))

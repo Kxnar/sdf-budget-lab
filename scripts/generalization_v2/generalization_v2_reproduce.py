@@ -22,6 +22,7 @@ from generalization_common import (
 )
 from generalization_v2_run import COMPACT, owned_process, validate_freeze
 from hashing import sha
+from verification import require
 
 
 def deterministic_rows(records):
@@ -36,18 +37,19 @@ def deterministic_rows(records):
 
 
 def same_acceptance(actual, expected):
-    assert deterministic_rows(actual) == deterministic_rows(
-        expected
-    ), "Deterministic acceptance evidence mismatch"
+    require(
+        deterministic_rows(actual) == deterministic_rows(expected),
+        "Deterministic acceptance evidence mismatch",
+    )
 
 
 def verified_identity(d):
     value = json.loads((d / "verification/VERIFIED.json").read_text())
-    assert value["frozen_sha256"] == sha(d / "FROZEN.json")
+    require(value["frozen_sha256"] == sha(d / "FROZEN.json"))
     check_hashes(d / "verification", json.loads((d / "verification/SHA256SUMS.json").read_text()))
     from generalization_v2_verify import evaluator_identity
 
-    assert value["evaluator"] == evaluator_identity()
+    require(value["evaluator"] == evaluator_identity())
     return value
 
 
@@ -177,9 +179,9 @@ def main():
             / "rebuilt/Release"
             / ("sdf_compact_bench.exe" if m in COMPACT else "sdf_generalization_v2_baseline.exe")
         )
-        assert exe.exists(), "Rebuild frozen source separately before reproduction"
+        require(exe.exists(), "Rebuild frozen source separately before reproduction")
         if not (target / "COMPLETE").exists():
-            assert not target.exists()
+            require(not target.exists())
             command = (
                 [str(exe), str(ref / "geometry.txt"), str(ref), str(target), str(COMPACT[m])]
                 if m in COMPACT
@@ -198,12 +200,13 @@ def main():
             if m == "candidate":
                 command += ["--policy", str(d / "FINAL_POLICY.txt")]
             process = owned_process(command, out / (target.name + ".log"))
-            assert process["exit_code"] == 0
+            require(process["exit_code"] == 0)
             json_write(target / "PROCESS.json", process)
         if m in COMPACT:
-            assert (target / "STATUS").read_text() == (
-                original / "STATUS"
-            ).read_text(), "Decoded rejection/resolution status mismatch"
+            require(
+                (target / "STATUS").read_text() == (original / "STATUS").read_text(),
+                "Decoded rejection/resolution status mismatch",
+            )
             candidates = (
                 ["field.bin", "decoded.obj", "roots.csv", "ray_witnesses.csv"]
                 + [
@@ -217,7 +220,7 @@ def main():
                 if (original / csv_name).exists():
                     same_acceptance(rows(target / csv_name), rows(original / csv_name))
             files = [name for name in candidates if (original / name).exists()]
-            assert all((target / name).exists() for name in files)
+            require(all((target / name).exists() for name in files))
         else:
             files = [
                 name
@@ -240,17 +243,18 @@ def main():
                 actual = rows(target / csv_name)
                 same_acceptance(actual, expected)
         for name in files:
-            assert sha(target / name) == sha(
-                original / name
-            ), f"Reproduction mismatch {target/name}"
+            require(
+                sha(target / name) == sha(original / name), f"Reproduction mismatch {target/name}"
+            )
         if m not in COMPACT:
             original_events = {
                 str(cap): baseline_ray_evidence(original, ref, cap, m) for cap in caps
             }
             replayed_events = {str(cap): baseline_ray_evidence(target, ref, cap, m) for cap in caps}
-            assert (
-                original_events == replayed_events
-            ), "Complete independent baseline events/witnesses mismatch"
+            require(
+                (original_events == replayed_events),
+                "Complete independent baseline events/witnesses mismatch",
+            )
             json_write(target / "INDEPENDENT-RAY-REPLAY.json", replayed_events)
             files.append("INDEPENDENT-RAY-REPLAY.json")
         records.append(
@@ -268,7 +272,7 @@ def main():
             )
         )
         print(f"{i+1}/{len(selection(d,f))} reproduced {target.name}", flush=True)
-    assert len(records) >= 44
+    require(len(records) >= 44)
     json_write(
         d / "REPRODUCED-AMENDED.json",
         dict(

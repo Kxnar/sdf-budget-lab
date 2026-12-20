@@ -9,31 +9,32 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import script_paths  # noqa: F401
+from verification import require
 
 # isort: split
 
 
 def decode(data):
-    assert len(data) >= 80 and data[:4] == b"SDFM"
+    require(len(data) >= 80 and data[:4] == b"SDFM")
     version, codec, iw = struct.unpack_from("<HBB", data, 4)
-    assert version == 1 and codec in range(1, 6)
+    require(version == 1 and codec in range(1, 6))
     v, f, n, vp, tp, bp = struct.unpack_from("<6I", data, 8)
-    assert v and f and n and iw == (2 if v <= 65536 else 4)
-    assert struct.unpack_from("<6d", data, 32) == (-1.0, -1.0, -1.0, 1.0, 1.0, 1.0)
-    assert vp == 80 and vp <= tp <= bp and tp % 4 == bp % 4 == 0
-    assert bp + 20 * n == len(data) and tp + 3 * f * iw <= bp
+    require(v and f and n and iw == (2 if v <= 65536 else 4))
+    require(struct.unpack_from("<6d", data, 32) == (-1.0, -1.0, -1.0, 1.0, 1.0, 1.0))
+    require(vp == 80 and vp <= tp <= bp and tp % 4 == bp % 4 == 0)
+    require(bp + 20 * n == len(data) and tp + 3 * f * iw <= bp)
 
     def integers(raw, count, width):
         value = int.from_bytes(raw, "little")
         mask = (1 << width) - 1
-        assert value >> (count * width) == 0, "Nonzero packed tail"
+        require(value >> (count * width) == 0, "Nonzero packed tail")
         return np.array([(value >> (i * width)) & mask for i in range(count)], dtype=np.uint64)
 
     blocks = []
     params = None
     if codec in (1, 2):
         end = vp + v * (24 if codec == 1 else 12)
-        assert end <= tp
+        require(end <= tp)
         vertices = (
             np.frombuffer(data[vp:end], dtype="<f8" if codec == 1 else "<f4")
             .astype(float)
@@ -42,35 +43,35 @@ def decode(data):
     elif codec in (3, 4):
         width = 24 if codec == 3 else 28
         end = vp + 48 + (3 * v * width + 7) // 8
-        assert end <= tp
+        require(end <= tp)
         params = np.frombuffer(data[vp : vp + 48], dtype="<f8").reshape(2, 3).copy()
-        assert np.isfinite(params).all() and np.all(params[1] >= 0)
+        require(np.isfinite(params).all() and np.all(params[1] >= 0))
         q = integers(data[vp + 48 : end], 3 * v, width).reshape(v, 3)
-        assert np.all(q[:, params[1] == 0] == 0), "Nonzero constant-axis code"
+        require(np.all(q[:, params[1] == 0] == 0), "Nonzero constant-axis code")
         vertices = params[0] + q.astype(float) * params[1]
     else:
         count = (v + 31) // 32
         directory = struct.unpack_from("<" + "I" * (count + 1), data, vp)
-        assert directory[0] == 4 * (count + 1) and vp + directory[-1] <= tp
+        require(directory[0] == 4 * (count + 1) and vp + directory[-1] <= tp)
         words = []
         for i in range(count):
             begin, endblock = directory[i : i + 2]
             raw = data[vp + begin : vp + endblock]
-            assert 2 <= len(raw) and raw[0] in (0, 1) and raw[1] == min(32, v - 32 * i)
+            require(2 <= len(raw) and raw[0] in (0, 1) and raw[1] == min(32, v - 32 * i))
             size = raw[1]
             blocks.append(dict(mode=raw[0], count=size, length=len(raw)))
             if raw[0] == 0:
-                assert len(raw) == 2 + 24 * size
+                require(len(raw) == 2 + 24 * size)
                 words.extend(struct.unpack_from("<" + "Q" * (3 * size), raw, 2))
             else:
-                assert len(raw) >= 29
+                require(len(raw) >= 29)
                 base = struct.unpack_from("<3Q", raw, 2)
                 widths = raw[26:29]
-                assert max(widths) <= 64
+                require(max(widths) <= 64)
                 bitcount = (size - 1) * sum(widths)
-                assert len(raw) == 29 + (bitcount + 7) // 8
+                require(len(raw) == 29 + (bitcount + 7) // 8)
                 residual = int.from_bytes(raw[29:], "little")
-                assert residual >> bitcount == 0
+                require(residual >> bitcount == 0)
                 words.extend(base)
                 cursor = 0
                 for j in range(1, size):
@@ -79,47 +80,50 @@ def decode(data):
                         cursor += w
         end = vp + directory[-1]
         vertices = np.array(words, dtype="<u8").view("<f8").reshape(v, 3)
-    assert 0 <= tp - end <= 3 and not any(data[end:tp])
+    require(0 <= tp - end <= 3 and not any(data[end:tp]))
     triangles = (
         np.frombuffer(data[tp : tp + 3 * f * iw], dtype="<u2" if iw == 2 else "<u4")
         .astype(np.int64)
         .reshape(f, 3)
     )
-    assert np.all(triangles < v) and np.isfinite(vertices).all() and np.all(abs(vertices) <= 1)
-    assert not any(data[tp + 3 * f * iw : bp]) and bp - (tp + 3 * f * iw) <= 3
+    require(np.all(triangles < v) and np.isfinite(vertices).all() and np.all(abs(vertices) <= 1))
+    require(not any(data[tp + 3 * f * iw : bp]) and bp - (tp + 3 * f * iw) <= 3)
     nodes = []
     for i in range(n):
         raw = struct.unpack_from("<6H2I", data, bp + 20 * i)
-        assert all(raw[a] <= raw[a + 3] for a in range(3))
+        require(all(raw[a] <= raw[a + 3] for a in range(3)))
         nodes.append(raw)
     seen = set()
     covered = []
 
     def visit(i):
-        assert i < n and i not in seen
+        require(i < n and i not in seen)
         seen.add(i)
         node = nodes[i]
         first, count = node[6:]
         if count:
-            assert 1 <= count <= 16 and first + count <= f
+            require(1 <= count <= 16 and first + count <= f)
             covered.extend(range(first, first + count))
             for p in vertices[np.unique(triangles[first : first + count])]:
                 for a in range(3):
                     coordinate = (F(float(p[a])) + 1) * 65535
-                    assert (
-                        2 * node[a] <= coordinate <= 2 * node[a + 3]
-                    ), "Nonconservative exact BVH bound"
+                    require(
+                        (2 * node[a] <= coordinate <= 2 * node[a + 3]),
+                        "Nonconservative exact BVH bound",
+                    )
         else:
-            assert i + 1 < first < n
+            require(i + 1 < first < n)
             for child in (i + 1, first):
-                assert all(
-                    node[a] <= nodes[child][a] and node[a + 3] >= nodes[child][a + 3]
-                    for a in range(3)
+                require(
+                    all(
+                        node[a] <= nodes[child][a] and node[a + 3] >= nodes[child][a + 3]
+                        for a in range(3)
+                    )
                 )
                 visit(child)
 
     visit(0)
-    assert len(seen) == n and sorted(covered) == list(range(f))
+    require(len(seen) == n and sorted(covered) == list(range(f)))
     return dict(
         vertices=vertices,
         triangles=triangles,
@@ -171,9 +175,11 @@ def source_check(decoded, vertices, triangles):
     def cycle(t):
         return min(tuple(t), tuple(np.roll(t, 1)), tuple(np.roll(t, 2)))
 
-    assert sorted(cycle(t) for t in decoded["triangles"]) == sorted(
-        cycle(t) for t in inverse[triangles]
-    ), "Changed connectivity/winding"
+    require(
+        sorted(cycle(t) for t in decoded["triangles"])
+        == sorted(cycle(t) for t in inverse[triangles]),
+        "Changed connectivity/winding",
+    )
     return float(np.linalg.norm(decoded["vertices"] - source, axis=1).max())
 
 

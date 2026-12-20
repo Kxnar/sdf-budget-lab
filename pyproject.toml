@@ -17,14 +17,15 @@ target-version = "py311"
 extend-exclude = ["docs", "runs", "build*", ".deps"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W"]
+# Study validation must also run when Python removes assert statements.
+select = ["E", "F", "I", "W", "S101"]
 # Long HTML/Markdown templates and compact numeric names are intentional.
 ignore = ["E501", "E731", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
 # Scripts put scripts/common on sys.path before importing shared helpers.
 "scripts/**/*.py" = ["E402"]
-"tests/*.py" = ["E402"]
+"tests/*.py" = ["E402", "S101"]
 
 [tool.ruff.lint.isort]
 known-third-party = ["numpy", "matplotlib", "mpl_toolkits"]

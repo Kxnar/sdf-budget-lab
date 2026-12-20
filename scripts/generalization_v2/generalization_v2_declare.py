@@ -10,11 +10,12 @@ from script_paths import ROOT
 # isort: split
 from generalization_common import CAPS, json_write
 from hashing import sha
+from verification import require
 
 out = ROOT / "runs/generalization-v2"
 out.mkdir(exist_ok=True)
 p = out / "DECLARATION.json"
-assert not p.exists(), "Preserve the existing pre-fit declaration"
+require(not p.exists(), "Preserve the existing pre-fit declaration")
 json_write(
     p,
     dict(

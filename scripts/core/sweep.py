@@ -8,6 +8,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+from hashing import sha
+from script_paths import ROOT
+
 
 def fingerprint(root):
     digest = hashlib.sha256()
@@ -48,7 +52,7 @@ def main():
     if args.out.exists():
         p.error("Output already exists; choose a new directory")
     args.out.mkdir(parents=True)
-    root = Path(__file__).resolve().parents[2]
+    root = ROOT
     cpu = platform.processor()
     if sys.platform == "win32":
         cpu_query = subprocess.run(
@@ -61,7 +65,7 @@ def main():
     manifest = {
         "phase": "development",
         "source_sha256": fingerprint(root),
-        "executable_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+        "executable_sha256": sha(exe),
         "executable": str(exe),
         "python": sys.version,
         "platform": platform.platform(),
@@ -70,9 +74,7 @@ def main():
         "commands": [],
     }
     manifest["inputs_sha256"] = {
-        str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in (args.mesh, args.probes)
-        if path
+        str(path.resolve()): sha(path) for path in (args.mesh, args.probes) if path
     }
     for shape in (["mesh"] if args.mesh else args.shapes.split(",")):
         for feature in args.features.split(","):

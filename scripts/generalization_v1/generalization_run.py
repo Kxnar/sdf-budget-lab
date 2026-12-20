@@ -22,6 +22,7 @@ from generalization_common import (
     reference_dir,
 )
 from hashing import sha
+from verification import require
 
 
 def expected_jobs(frozen):
@@ -35,17 +36,19 @@ def expected_jobs(frozen):
 
 def validate_freeze(directory, check_source=True, exe=None):
     frozen = json.loads((directory / "FROZEN.json").read_text())
-    assert frozen["protocol"] == "generalization-v1"
-    assert frozen["fit_seeds"] == SEEDS and frozen["caps"] == CAPS and frozen["methods"] == METHODS
+    require(frozen["protocol"] == "generalization-v1")
+    require(
+        frozen["fit_seeds"] == SEEDS and frozen["caps"] == CAPS and frozen["methods"] == METHODS
+    )
     if check_source:
         check_hashes(ROOT, frozen["source_sha256"])
     if exe:
-        assert sha(exe) == frozen["executable_sha256"], "Executable changed after freeze"
+        require(sha(exe) == frozen["executable_sha256"], "Executable changed after freeze")
     check_hashes(directory / "reference", frozen["reference_sha256"])
     check_hashes(directory / "reference-fast", frozen.get("reference_fast_sha256", {}))
     check_hashes(directory / "oracle-audit", frozen.get("oracle_audit_sha256", {}))
     check_hashes(directory / "inputs", frozen["input_sha256"])
-    assert sha(directory / "FINAL_POLICY.txt") == frozen["final_policy_sha256"]
+    require(sha(directory / "FINAL_POLICY.txt") == frozen["final_policy_sha256"])
     return frozen
 
 
@@ -80,9 +83,10 @@ def main():
                 and (folder / "SHA256SUMS.json").exists()
                 and (folder / "EXIT_CODE").read_text() == "0"
             ):
-                assert (
-                    json.loads((folder / "job.json").read_text()) == identity
-                ), "Resume identity mismatch"
+                require(
+                    (json.loads((folder / "job.json").read_text()) == identity),
+                    "Resume identity mismatch",
+                )
                 check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
                 continue
             folder.rename(folder.with_name(name + f".incomplete-{time.time_ns()}"))
@@ -139,14 +143,17 @@ def main():
         json_write(folder / "SHA256SUMS.json", manifest(folder))
         if result.returncode:
             raise RuntimeError(log.read_text())
-        assert (folder / "COMPLETE").exists()
+        require((folder / "COMPLETE").exists())
         print(
             f"{i+1}/{len(jobs)} {name} {time.time()-t:.1f}s elapsed {time.time()-start:.1f}s",
             flush=True,
         )
     if not a.only:
-        assert all(
-            (directory / "jobs" / f"{g['id']}_{s}_{m}" / "COMPLETE").exists() for g, s, m in jobs
+        require(
+            all(
+                (directory / "jobs" / f"{g['id']}_{s}_{m}" / "COMPLETE").exists()
+                for g, s, m in jobs
+            )
         )
         json_write(
             directory / "RUN_COMPLETE.tmp",

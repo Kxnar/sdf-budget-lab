@@ -34,6 +34,7 @@ from generalization_common import (
 from generalization_common import decode_packed as decode
 from generalization_run import expected_jobs, validate_freeze
 from hashing import sha
+from verification import require, require_completed
 
 
 def metrics(pred, truth):
@@ -101,7 +102,7 @@ def fitting_evidence(folder, g, method):
     if method == "grid":
         return None, None
     fit = np.fromfile(folder / "fit.bin", dtype="<f8").reshape(-1, 4)
-    assert len(fit) == 10000
+    require(len(fit) == 10000)
     policy = json.loads((folder / "policy.json").read_text())
     global_samples = (
         np.fromfile(folder / "global.bin", dtype="<f8").reshape(-1, 4)
@@ -115,7 +116,7 @@ def fitting_evidence(folder, g, method):
     )
     if len(global_samples):
         q = policy["global_quadrature"]
-        assert len(global_samples) == 32768 * q**3
+        require(len(global_samples) == 32768 * q**3)
         expected = []
         for iz in range(32):
             for iy in range(32):
@@ -142,7 +143,7 @@ def fitting_evidence(folder, g, method):
                     for x in range(4):
                         expected.append(low + (high - low) * (np.array([x, y, z]) + 0.5) / 4)
         np.testing.assert_array_equal(extra[:, :3], np.array(expected))
-        assert len(extra) == 64 * len(selection)
+        require(len(extra) == 64 * len(selection))
     for sample in (fit, global_samples, extra):
         if g["shape"] != "mesh" and len(sample):
             np.testing.assert_allclose(
@@ -156,7 +157,7 @@ def fitting_evidence(folder, g, method):
         else:
             # Old development raws predate the diagnostic export. Reconstruct
             # this analytic-only tree independently; never rewrite raw jobs.
-            assert g["shape"] != "mesh"
+            require(g["shape"] != "mesh")
             boxes = [(np.full(3, -1.0), np.full(3, 1.0))]
             first = [0]
 
@@ -187,7 +188,7 @@ def fitting_evidence(folder, g, method):
                 ],
                 axis=1,
             )
-        assert len(corners) == len(children) == 37449
+        require(len(corners) == len(children) == 37449)
         lo = np.full_like(rank_pool[:, :3], -1.0)
         hi = np.full_like(lo, 1.0)
         nodes = np.zeros(len(lo), dtype=int)
@@ -213,15 +214,18 @@ def fitting_evidence(folder, g, method):
         ranked = sorted(
             (int(v) for v in np.flatnonzero((loss > 0) & (counts > 0))), key=lambda v: (-loss[v], v)
         )
-        assert len(selection) == min(
-            policy["k"] if method in ("candidate", "candidate_original", "coverage_q8") else 32,
-            len(ranked),
+        require(
+            len(selection)
+            == min(
+                policy["k"] if method in ("candidate", "candidate_original", "coverage_q8") else 32,
+                len(ranked),
+            )
         )
         for i, row in enumerate(selection):
             node = int(row["node"])
-            assert node == ranked[i], f"Independent residual rank mismatch at {i}"
+            require(node == ranked[i], f"Independent residual rank mismatch at {i}")
             close(loss[node], row["q8_loss"])
-            assert counts[node] == int(row["fit_count"])
+            require(counts[node] == int(row["fit_count"]))
     allocation = (
         np.concatenate([rank_pool, extra])
         if policy["covered_ranking"]
@@ -240,14 +244,14 @@ def fitting_evidence(folder, g, method):
                     for x in range(4):
                         expected.append(low + (high - low) * (np.array([x, y, z]) + 0.5) / 4)
         np.testing.assert_array_equal(extra7[:, :3], np.array(expected))
-        assert len(extra7) == 64 * len(selection7)
+        require(len(extra7) == 64 * len(selection7))
         if g["shape"] != "mesh":
             np.testing.assert_allclose(
                 extra7[:, 3], exact(g, extra7[:, :3]), atol=2e-13, rtol=2e-11
             )
         corners6 = np.fromfile(folder / "depth6_corners.bin", dtype="<f4").reshape(-1, 8)
         children6 = np.fromfile(folder / "depth6_children.bin", dtype="<u4")
-        assert len(corners6) == len(children6) == 37449 + 8 * len(selection)
+        require(len(corners6) == len(children6) == 37449 + 8 * len(selection))
         lo = np.full_like(allocation[:, :3], -1.0)
         hi = np.full_like(lo, 1.0)
         node = np.zeros(len(lo), dtype=int)
@@ -284,28 +288,29 @@ def fitting_evidence(folder, g, method):
         ranked = sorted(
             (int(v) for v in np.flatnonzero((loss > 0) & (counts > 0))), key=lambda v: (-loss[v], v)
         )
-        assert len(selection7) == min(policy["k7"], len(ranked))
+        require(len(selection7) == min(policy["k7"], len(ranked)))
         for i, row in enumerate(selection7):
             v = int(row["node"])
-            assert v == ranked[i], "Independent depth-six residual rank mismatch"
+            require(v == ranked[i], "Independent depth-six residual rank mismatch")
             close(loss[v], row["q8_loss"])
-            assert counts[v] == int(row["fit_count"])
+            require(counts[v] == int(row["fit_count"]))
         allocation = np.concatenate([allocation, extra7])
     return allocation, policy
 
 
 def verify_job(directory, g, seed, method, verify_widths=True):
     folder = directory / "jobs" / f"{g['id']}_{seed}_{method}"
-    assert (folder / "COMPLETE").exists() and (folder / "EXIT_CODE").read_text() == "0"
+    require_completed(folder)
     check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
-    assert json.loads((folder / "job.json").read_text())["frozen_sha256"] == sha(
-        directory / "FROZEN.json"
+    require(
+        json.loads((folder / "job.json").read_text())["frozen_sha256"]
+        == sha(directory / "FROZEN.json")
     )
     ff = rows(folder / "fields.csv")
     job_caps = json.loads((folder / "job.json").read_text())["caps"]
-    assert len(ff) == len(job_caps) and [int(r["cap"]) for r in ff] == job_caps
+    require(len(ff) == len(job_caps) and [int(r["cap"]) for r in ff] == job_caps)
     abi = json.loads((folder / "abi.json").read_text())
-    assert abi["configuration"] == "Release" and abi["sample_bytes"] == 32
+    require(abi["configuration"] == "Release" and abi["sample_bytes"] == 32)
     ref = reference_dir(directory, g)
     samples = {
         s: np.fromfile(ref / (s + ".bin"), dtype="<f8").reshape(-1, 4)
@@ -330,13 +335,13 @@ def verify_job(directory, g, seed, method, verify_widths=True):
         data = (folder / f"{cap}.bin").read_bytes()
         fieldhash = hashlib.sha256(data).hexdigest()
         n = int(r["grid_n"])
-        assert (
+        require(
             int(r["bytes"])
             == len(data) + abi["grid_object_bytes" if method == "grid" else "packed_object_bytes"]
             <= cap
         )
         if method == "grid":
-            assert len(data) == n**3 * 4
+            require(len(data) == n**3 * 4)
         else:
             layout(
                 data,
@@ -346,7 +351,8 @@ def verify_job(directory, g, seed, method, verify_widths=True):
                     if policy and policy.get("k7", 0)
                     else (
                         6
-                        if method in (
+                        if method
+                        in (
                             "selective32",
                             "candidate",
                             "candidate_original",
@@ -382,7 +388,7 @@ def verify_job(directory, g, seed, method, verify_widths=True):
         samples["boundary"] = np.fromfile(folder / f"{cap}_boundary.bin", dtype="<f8").reshape(
             -1, 4
         )
-        assert len(samples["boundary"]) == int(r["boundary_oracle_calls"]) <= 4096
+        require(len(samples["boundary"]) == int(r["boundary_oracle_calls"]) <= 4096)
         mm = {}
         preds = {}
         scalar = True
@@ -420,7 +426,7 @@ def verify_job(directory, g, seed, method, verify_widths=True):
             passed = m["inside_recall"] >= 0.95 and m["outside_recall"] >= 0.95
             for key in ("inside_recall", "outside_recall"):
                 close(m[key], native[key])
-            assert passed == bool(int(native["pass"]))
+            require(passed == bool(int(native["pass"])))
             probe &= passed
         if fieldhash not in root_cache:
             root_cache[fieldhash] = independent_roots(query, rays)
@@ -432,10 +438,10 @@ def verify_job(directory, g, seed, method, verify_widths=True):
             native = next(x for x in native_widths if int(x["cap"]) == cap and int(x["ray"]) == i)
             cpp = np.fromstring(native["predicted_roots"], sep=";")
             np.testing.assert_allclose(v, cpp, rtol=2e-9, atol=2e-9)
-            assert cont == bool(int(native["continuous"]))
+            require(cont == bool(int(native["continuous"])))
             truth = reference[i]
             ok = len(v) == len(truth) and len(v) > 0 and len(v) % 2 == 0
-            assert ok == bool(int(native["interval_count_ok"]))
+            require(ok == bool(int(native["interval_count_ok"])))
             width &= ok
             if ok:
                 e = np.abs(np.diff(v) / np.diff(truth) - 1)
@@ -451,29 +457,29 @@ def verify_job(directory, g, seed, method, verify_widths=True):
                 and np.mean(error) <= 0.10
                 and np.quantile(error, 0.95, method="inverted_cdf") <= 0.15
             )
-        assert scalar == bool(int(r["scalar_pass"]))
-        assert probe == bool(int(r["probe_pass"]))
-        assert width == bool(int(r["width_pass"]))
+        require(scalar == bool(int(r["scalar_pass"])))
+        require(probe == bool(int(r["probe_pass"])))
+        require(width == bool(int(r["width_pass"])))
         native_width_pass = width
         width &= ray_signs
         tops = [x for x in native_topology if int(x["cap"]) == cap]
         top_pass = False
         if scalar and probe and native_width_pass:
             if len(g["qualified_levels"]) == 2:
-                assert (
+                require(
                     r["topology_status"] == "evaluated"
                     and [int(x["cells"]) for x in tops] == g["qualified_levels"]
                 )
                 top_pass = True
                 for t in tops:
                     closed, euler = mesh_topology(*obj(folder / f"{method}_{cap}_{t['cells']}.obj"))
-                    assert closed == bool(int(t["closed"]))
-                    assert euler == list(map(int, t["component_euler"].split(";")))
+                    require(closed == bool(int(t["closed"])))
+                    require(euler == list(map(int, t["component_euler"].split(";"))))
                     top_pass &= closed and euler == g["expected_euler"]
             else:
-                assert r["topology_status"] == "oracle_resolution_unresolved" and not tops
+                require(r["topology_status"] == "oracle_resolution_unresolved" and not tops)
         else:
-            assert r["topology_status"] == "not_evaluated_due_to_prior_failure" and not tops
+            require(r["topology_status"] == "not_evaluated_due_to_prior_failure" and not tops)
         qualified = len(g["qualified_levels"]) == 2
         passed = strict_gate(scalar, probe, width, top_pass, qualified)
         failures = [
@@ -533,11 +539,11 @@ def verify_job(directory, g, seed, method, verify_widths=True):
     # Fit separation and packed construction accounting, including optional quadrature.
     if method != "grid":
         fit = np.fromfile(folder / "fit.bin", dtype="<f8").reshape(-1, 4)
-        assert len(fit) == 10000
+        require(len(fit) == 10000)
         if g["shape"] != "mesh":
             np.testing.assert_allclose(fit[:, 3], exact(g, fit[:, :3]), atol=2e-13, rtol=2e-11)
         for s in (samples["uniform"], samples["near"]):
-            assert not np.array_equal(fit[:10, :3], s[:10, :3])
+            require(not np.array_equal(fit[:10, :3], s[:10, :3]))
         for r in ff:
             policy = json.loads((folder / "policy.json").read_text())
             candidate = method in ("candidate", "candidate_original", "coverage_q8")
@@ -546,14 +552,16 @@ def verify_job(directory, g, seed, method, verify_widths=True):
             nodes = int(r["nodes"])
             extra = 64 * (selected + selected7) if candidate else 0
             global_count = 32768 * policy["global_quadrature"] ** 3 if candidate else 0
-            assert nodes == 37449 + 8 * (selected + selected7)
-            assert selected <= (policy["k"] if candidate else 32 if method == "selective32" else 0)
-            assert selected7 <= policy.get("k7", 0)
-            assert int(r["oracle_calls"]) == 8 * nodes + 10000 + extra + global_count
-            assert int(r["fit_count"]) == 10000 + extra + global_count
+            require(nodes == 37449 + 8 * (selected + selected7))
+            require(
+                selected <= (policy["k"] if candidate else 32 if method == "selective32" else 0)
+            )
+            require(selected7 <= policy.get("k7", 0))
+            require(int(r["oracle_calls"]) == 8 * nodes + 10000 + extra + global_count)
+            require(int(r["fit_count"]) == 10000 + extra + global_count)
     else:
         for r in ff:
-            assert int(r["oracle_calls"]) == int(r["grid_n"]) ** 3
+            require(int(r["oracle_calls"]) == int(r["grid_n"]) ** 3)
     return summaries, queries
 
 
@@ -577,7 +585,7 @@ def main():
     frozen_hash = sha(directory / "FROZEN.json")
     partial = bool(a.only or a.geometry)
     if not partial:
-        assert (directory / "RUN_COMPLETE.json").exists()
+        require((directory / "RUN_COMPLETE.json").exists())
     if a.merge_shards:
         for cache in a.merge_shards.rglob("*.json"):
             if not cache.name.endswith(
@@ -596,11 +604,15 @@ def main():
             value = json.loads(cache.read_text())
             identity = value["identity"]
             job = directory / "jobs" / cache.stem
-            assert identity == dict(
-                frozen_sha256=frozen_hash,
-                job_manifest_sha256=sha(job / "SHA256SUMS.json"),
-                evaluator=evaluator,
-            ), "Shard evaluator/input identity mismatch"
+            require(
+                identity
+                == dict(
+                    frozen_sha256=frozen_hash,
+                    job_manifest_sha256=sha(job / "SHA256SUMS.json"),
+                    evaluator=evaluator,
+                ),
+                "Shard evaluator/input identity mismatch",
+            )
             shutil.copy2(cache, out / cache.name)
     for g in frozen["geometries"]:
         if a.geometry and g["id"] not in a.geometry:
@@ -645,7 +657,7 @@ def main():
         cache = out / (name + ".json")
         if cache.exists():
             v = json.loads(cache.read_text())
-            assert v["identity"] == identity, "Cached evaluation identity mismatch"
+            require(v["identity"] == identity, "Cached evaluation identity mismatch")
             rr, q = v["rows"], v["queries"]
         else:
             start = time.time()
@@ -659,10 +671,11 @@ def main():
         total_queries += q
     csv_write(out / "matrix.csv", all_rows)
     if not partial:
-        assert len(all_rows) == len(jobs) * len(CAPS)
-        assert {(r["geometry"], r["seed"], r["method"], r["cap"]) for r in all_rows} == {
-            (g["id"], s, m, c) for g, s, m in jobs for c in CAPS
-        }
+        require(len(all_rows) == len(jobs) * len(CAPS))
+        require(
+            {(r["geometry"], r["seed"], r["method"], r["cap"]) for r in all_rows}
+            == {(g["id"], s, m, c) for g, s, m in jobs for c in CAPS}
+        )
         json_write(
             out / "VERIFIED.json",
             dict(

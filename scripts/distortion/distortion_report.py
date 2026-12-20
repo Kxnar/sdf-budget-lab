@@ -257,6 +257,8 @@ def main():
         "distortion_report.py",
         "tail_evidence.py",
         "hashing.py",
+        "verification.py",
+        "script_paths.py",
     ):
         shutil.copy2(script_path(filename), a.out / filename)
     (a.out / "SHA256SUMS.json").write_text(

@@ -13,27 +13,29 @@ from script_paths import ROOT
 import generalization_v2_run as original
 from generalization_common import CAPS, check_hashes, json_write
 from hashing import sha
+from verification import require, require_completed
 
 
 def validate(d):
     f = original.validate_freeze(d)
     a = json.loads((d / "PROCEDURAL-AMENDMENT-2.json").read_text())
-    assert a["frozen_sha256"] == sha(d / "FROZEN.json") and a["runner_sha256"] == sha(
-        Path(__file__)
+    require(
+        a["frozen_sha256"] == sha(d / "FROZEN.json") and a["runner_sha256"] == sha(Path(__file__))
     )
-    assert sha(d / "PREPARATION-DECLARATION.json") == f["preparation_declaration_sha256"]
-    assert (
-        sha(ROOT / "runs/generalization-v2/compact-development-v2/SELECTION.json")
-        == f["selected_development_sha256"]
+    require(sha(d / "PREPARATION-DECLARATION.json") == f["preparation_declaration_sha256"])
+    require(
+        (
+            sha(ROOT / "runs/generalization-v2/compact-development-v2/SELECTION.json")
+            == f["selected_development_sha256"]
+        )
     )
     for g, s, m in original.expected_jobs(f):
         folder = d / "jobs" / f"{g['id']}_{s}_{m}"
         if not (folder / "SHA256SUMS.json").exists():
             continue
-        assert (folder / "COMPLETE").exists() and (
-            folder / "EXIT_CODE"
-        ).read_text() == "0", (
-            f"Explicit nonpass/incomplete checkpoint requires investigation: {folder}"
+        require(
+            (folder / "COMPLETE").exists() and (folder / "EXIT_CODE").read_text() == "0",
+            f"Explicit nonpass/incomplete checkpoint requires investigation: {folder}",
         )
         exe = (
             d
@@ -52,9 +54,10 @@ def validate(d):
             caps=CAPS,
             executable_sha256=sha(exe),
         )
-        assert (
-            json.loads((folder / "job.json").read_text()) == expected
-        ), "Full completed-job identity mismatch"
+        require(
+            (json.loads((folder / "job.json").read_text()) == expected),
+            "Full completed-job identity mismatch",
+        )
         check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
     return f
 
@@ -76,7 +79,7 @@ def main():
             return
         sys.argv = [str(Path(original.__file__)), str(d), "--only", name]
         original.main()
-        assert (folder / "COMPLETE").exists() and (folder / "EXIT_CODE").read_text() == "0"
+        require_completed(folder)
         check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
     validate(d)
     json_write(

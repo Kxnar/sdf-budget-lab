@@ -68,7 +68,10 @@ sdf_benchmark(sdf_distortion_bench distortion_benchmark.cpp)
 sdf_benchmark(sdf_refinement_bench refinement_benchmark.cpp)
 sdf_benchmark(sdf_fidelity_bench fidelity_benchmark.cpp)
 
-add_library(sdf_generalization_driver STATIC src/apps/generalization_driver.cpp)
+add_library(sdf_generalization_driver STATIC
+  src/apps/generalization_driver.cpp
+  src/apps/generalization_rays.cpp
+)
 target_link_libraries(sdf_generalization_driver PUBLIC sdf_core)
 target_compile_definitions(sdf_generalization_driver PRIVATE SDF_BUILD_CONFIGURATION="$<CONFIG>")
 sdf_enable_warnings(sdf_generalization_driver)

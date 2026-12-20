@@ -170,9 +170,7 @@ double AdaptiveField::query(Vec3 p) const {
     std::uint32_t index = 0;
     auto box = domain_;
     while (nodes_[index].first_child) {
-        const auto child = box.octant(p);
-        index = nodes_[index].first_child + child;
-        box = box.child(child);
+        index = nodes_[index].first_child + box.descend(p);
     }
     return interpolate(nodes_[index].values, box, p);
 }

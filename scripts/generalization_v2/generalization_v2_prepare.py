@@ -26,6 +26,7 @@ from generalization_common import (
 )
 from generalization_prepare import REV, create_reference, mesh_rays, write_spec
 from hashing import sha
+from verification import require
 
 FILES = {
     "fish": "fish_low_resolution.obj",
@@ -74,9 +75,10 @@ def execution_identity(folder, g, exe, phase):
     )
     path = folder / "EXECUTION_IDENTITY.json"
     if path.exists():
-        assert json.loads(path.read_text()) == expected, (
+        require(
+            json.loads(path.read_text()) == expected,
             "Reference/audit identity changed: preserve completed evidence and use its frozen"
-            " executable/helpers"
+            " executable/helpers",
         )
     else:
         json_write(path, expected)
@@ -124,7 +126,7 @@ def declaration(out):
     )
     path = out / "PREPARATION-DECLARATION.json"
     if path.exists():
-        assert json.loads(path.read_text()) == record
+        require(json.loads(path.read_text()) == record)
     else:
         json_write(path, record)
     return record
@@ -178,9 +180,10 @@ def acquire(out, name, slot):
         slot=slot,
     )
     if source_identity.exists():
-        assert (
-            json.loads(source_identity.read_text()) == expected_source
-        ), "Previously acquired source/normalization changed; preserve and investigate"
+        require(
+            (json.loads(source_identity.read_text()) == expected_source),
+            "Previously acquired source/normalization changed; preserve and investigate",
+        )
     else:
         json_write(source_identity, expected_source)
     return dict(
@@ -288,7 +291,7 @@ def audit(g, out, exe):
             )
     exact_samples = np.fromfile(folder / "epeck.bin", dtype="<f8").reshape(-1, 4)
     fast = np.fromfile(folder / "epick.bin", dtype="<f8")
-    assert len(fast) == len(exact_samples) == 8192 + len(points)
+    require(len(fast) == len(exact_samples) == 8192 + len(points))
     difference = abs(fast - exact_samples[:, 3])
     away = abs(exact_samples[:, 3]) > 1e-9
     sign_mismatch = away & (np.sign(fast) != np.sign(exact_samples[:, 3]))
@@ -361,9 +364,10 @@ def main():
         },
     )
     if (out / "PREPARATION-SOURCE.json").exists():
-        assert (
-            json.loads((out / "PREPARATION-SOURCE.json").read_text()) == identity
-        ), "Preparation source changed; resume with its frozen modules/executable"
+        require(
+            (json.loads((out / "PREPARATION-SOURCE.json").read_text()) == identity),
+            "Preparation source changed; resume with its frozen modules/executable",
+        )
     else:
         helpers.mkdir(exist_ok=False)
         for name in identity["helpers"]:
@@ -372,9 +376,10 @@ def main():
         for dll in (ROOT / args.exe).resolve().parent.glob("*.dll"):
             shutil.copy2(dll, helpers / dll.name)
         json_write(out / "PREPARATION-SOURCE.json", identity)
-    assert not (
-        out / "FROZEN.json"
-    ).exists(), "Fresh fitting freeze already exists; reference evidence is immutable"
+    require(
+        not (out / "FROZEN.json").exists(),
+        "Fresh fitting freeze already exists; reference evidence is immutable",
+    )
     exe = (ROOT / args.exe).resolve()
     geometries = (
         json.loads((out / "qualification.json").read_text())
@@ -475,7 +480,7 @@ def main():
         geometries.append(g)
         json_write(out / "qualification.json", geometries)
         json_write(out / "rejections.json", reject)
-    assert len(geometries) == 4
+    require(len(geometries) == 4)
     json_write(
         out / "REFERENCES_COMPLETE.json",
         dict(

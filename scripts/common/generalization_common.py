@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from hashing import sha
+from verification import require
 
 METHODS = [
     "grid",
@@ -37,7 +38,7 @@ def manifest(folder):
 
 def check_hashes(folder, expected):
     for name, h in expected.items():
-        assert sha(folder / name) == h, f"Hash mismatch: {folder/name}"
+        require(sha(folder / name) == h, f"Hash mismatch: {folder/name}")
 
 
 def json_write(p, value):
@@ -123,7 +124,7 @@ def obj(path):
             vv.append([float(x) for x in l.split()[1:4]])
         if l.startswith("f "):
             ids = [int(x.split("/")[0]) - 1 for x in l.split()[1:]]
-            assert len(ids) == 3, "Nontriangle input; no triangulation allowed"
+            require(len(ids) == 3, "Nontriangle input; no triangulation allowed")
             ff.append(ids)
     return np.array(vv), np.array(ff, dtype=int)
 
@@ -211,9 +212,9 @@ def decode_packed(data, points, metadata=False):
         hi[active] = np.where(side, hi[active], mid)
         depth[active] += 1
     desc = words[node // 4]
-    assert np.all(desc & 3), "Unexpected cycle/depth beyond seven"
+    require(np.all(desc & 3), "Unexpected cycle/depth beyond seven")
     enc = desc & 3
-    assert np.all((enc == 1) | (enc == 3))
+    require(np.all((enc == 1) | (enc == 3)))
     offset = (desc & ~np.uint32(3)).astype(np.int64)
     t = (p - lo) / (hi - lo)
     result = np.zeros(len(p))

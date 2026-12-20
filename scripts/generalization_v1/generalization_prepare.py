@@ -32,6 +32,7 @@ from generalization_common import (
     rows,
 )
 from hashing import sha
+from verification import require
 
 REV = "835213277571d625722d25880c9c3010c6f45a5a"
 
@@ -136,7 +137,7 @@ def mesh_rays(g, v, f):
         ts = mesh_intersections(v, f, o, d, lo, hi)
         if len(ts) >= 2 and len(ts) % 2 == 0 and np.min(np.diff(ts)) > 1e-5:
             candidates.append((np.min(np.diff(ts)), [0, *o, *d, lo, hi], ts))
-    assert len(candidates) >= 96, "Insufficient unambiguous intersecting rays"
+    require(len(candidates) >= 96, "Insufficient unambiguous intersecting rays")
     candidates.sort(key=lambda x: x[0])
     selected = candidates[:48] + [
         candidates[i] for i in np.linspace(48, len(candidates) - 1, 48, dtype=int)
@@ -176,7 +177,7 @@ def create_reference(g, folder, exe, count=100000, seed=880001, levels=(64, 96, 
     else:
         ray = analytic_rays(g)
         rr = [r for r, c in independent_roots(lambda p: exact(g, p), ray)]
-    assert all(len(t) >= 2 and len(t) % 2 == 0 for t in rr)
+    require(all(len(t) >= 2 and len(t) % 2 == 0 for t in rr))
     if g["shape"] == "mesh":
         csv_write(
             folder / "expected_ray_roots.csv",
@@ -233,12 +234,12 @@ def create_reference(g, folder, exe, count=100000, seed=880001, levels=(64, 96, 
     for i, t in enumerate(rr):
         native = np.fromstring(ref[i]["roots"], sep=";")
         np.testing.assert_allclose(native, t, atol=2e-8, rtol=1e-10)
-        assert int(ref[i]["continuous"]) == 1
+        require(int(ref[i]["continuous"]) == 1)
     samples = np.fromfile(folder / "probes.bin", dtype="<f8").reshape(-1, 4)
-    assert np.all(np.abs(samples[:, 3]) > 1e-8), "Witness on surface"
+    require(np.all(np.abs(samples[:, 3]) > 1e-8), "Witness on surface")
     for group in sorted(set(groups)):
         vals = samples[np.array(groups) == group, 3]
-        assert np.any(vals < 0) and np.any(vals > 0), "Each group needs both signs"
+        require(np.any(vals < 0) and np.any(vals > 0), "Each group needs both signs")
     top = rows(folder / "reference_topology.csv")
     valid = [
         bool(int(r["closed"]))
@@ -252,8 +253,8 @@ def create_reference(g, folder, exe, count=100000, seed=880001, levels=(64, 96, 
             break
     for r in top:
         closed, euler = mesh_topology(*obj(folder / f"oracle_0_{r['cells']}.obj"))
-        assert closed == bool(int(r["closed"]))
-        assert euler == list(map(int, r["component_euler"].split(";")))
+        require(closed == bool(int(r["closed"])))
+        require(euler == list(map(int, r["component_euler"].split(";"))))
     (folder / "qualified_levels.txt").write_text(" ".join(map(str, qualified)))
     g["qualified_levels"] = qualified
     g["reference_status"] = "qualified" if qualified else "oracle_resolution_unresolved"
@@ -298,7 +299,7 @@ def main():
     out = a.out.resolve()
     exe = a.exe.resolve()
     if not a.freeze_existing:
-        assert not out.exists()
+        require(not out.exists())
         out.mkdir(parents=True)
         (out / "inputs").mkdir()
         geometries = []
@@ -342,9 +343,10 @@ def main():
             urllib.request.urlretrieve(source + "README.md", readme)
             v, f = obj(raw)
             closed, euler = mesh_topology(v, f)
-            assert closed, (
+            require(
+                closed,
                 "Mesh edge/vertex manifold validation failed; record rejection before choosing"
-                " replacement"
+                " replacement",
             )
             center = (v.min(axis=0) + v.max(axis=0)) / 2
             radius = np.linalg.norm(v - center, axis=1).max()
@@ -398,14 +400,15 @@ def main():
         geometries = json.loads((out / "qualification.json").read_text())
     if a.prepare_only:
         return
-    assert not (out / "FROZEN.json").exists()
-    assert (
-        a.selected and (out / "REFERENCES_COMPLETE.json").exists()
-    ), "Final freeze requires completed bounded development selection and all reference inputs"
+    require(not (out / "FROZEN.json").exists())
+    require(
+        (a.selected and (out / "REFERENCES_COMPLETE.json").exists()),
+        "Final freeze requires completed bounded development selection and all reference inputs",
+    )
     selected = json.loads(a.selected.read_text())
-    assert selected["bounded_intervention_complete"] and selected["no_further_policy_expansion"]
+    require(selected["bounded_intervention_complete"] and selected["no_further_policy_expansion"])
     candidate = selected["policy"]
-    assert candidate["probe_max_gate"]
+    require(candidate["probe_max_gate"])
     candidate["lambda"] = candidate.pop("lambda_")
     candidate["maximum_depth"] = 7 if candidate.get("k7") else 6
     (out / "FINAL_POLICY.txt").write_text(

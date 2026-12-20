@@ -22,6 +22,7 @@ from script_paths import ROOT
 
 # isort: split
 from hashing import sha
+from verification import require
 
 
 def rows(path):
@@ -72,9 +73,9 @@ def verify_buffer(data, expected, candidate, choices):
     visited = set()
 
     def claim(offset, size):
-        assert offset % 4 == 0 and 0 <= offset <= len(data) - size
+        require(offset % 4 == 0 and 0 <= offset <= len(data) - size)
         region = set(range(offset, offset + size, 4))
-        assert not occupied.intersection(region), "Overlapping packed regions"
+        require(not occupied.intersection(region), "Overlapping packed regions")
         occupied.update(region)
 
     def visit(node, v):
@@ -83,34 +84,34 @@ def verify_buffer(data, expected, candidate, choices):
         claim(node, 4)
         (descriptor,) = struct.unpack_from("<I", data, node)
         encoding, offset = descriptor & 3, descriptor & ~3
-        assert choices[v] == encoding
+        require(choices[v] == encoding)
         if encoding:
             leaves[encoding - 1] += 1
             claim(offset, [0, 32, 24, 16][encoding])
         else:
             branches += 1
             first = int(candidate[v]["first_child"])
-            assert first > v
+            require(first > v)
             for c in range(8):
                 visit(offset + 4 * c, first + c)
 
     visit(0, 0)
-    assert visited == set(choices)
-    assert len(occupied) * 4 == len(data), "Unaccounted padding/trailing storage"
-    assert branches == int(expected["branches"])
-    assert leaves == [int(expected[k]) for k in ("f32_leaves", "q16_leaves", "q8_leaves")]
+    require(visited == set(choices))
+    require(len(occupied) * 4 == len(data), "Unaccounted padding/trailing storage")
+    require(branches == int(expected["branches"]))
+    require(leaves == [int(expected[k]) for k in ("f32_leaves", "q16_leaves", "q8_leaves")])
 
 
 def verify(directory):
-    assert (directory / "COMPLETE").exists(), "Incomplete run"
+    require((directory / "COMPLETE").exists(), "Incomplete run")
     config = json.loads((directory / "config.json").read_text())
     metrics = rows(directory / "metrics.csv")
     fields = [r for r in metrics if r["dataset"] == "near"]
     expected_cases = 1 if config["smoke"] else 24
-    assert len(fields) == expected_cases * len(config["budgets"]) * 4
-    assert len(metrics) == len(fields) * 3
-    assert len({(r["case"], r["budget"], r["method"], r["dataset"]) for r in metrics}) == len(
-        metrics
+    require(len(fields) == expected_cases * len(config["budgets"]) * 4)
+    require(len(metrics) == len(fields) * 3)
+    require(
+        len({(r["case"], r["budget"], r["method"], r["dataset"]) for r in metrics}) == len(metrics)
     )
     cache = {}
     fits = {}
@@ -131,9 +132,9 @@ def verify(directory):
             for s in rows(directory / "choices" / f"{prefix}.csv")
         }
         if method != "joint":
-            assert all(e in (0, {"f32": 1, "q16": 2, "q8": 3}[method]) for e in choices.values())
+            require(all(e in (0, {"f32": 1, "q16": 2, "q8": 3}[method]) for e in choices.values()))
         data = (directory / "fields" / f"{prefix}.bin").read_bytes()
-        assert len(data) + config["field_object_bytes"] == int(r["bytes"]) <= budget
+        require(len(data) + config["field_object_bytes"] == int(r["bytes"]) <= budget)
         verify_buffer(data, r, candidate, choices)
         selected_loss = sum(
             float(candidate[v][["", "f32_loss", "q16_loss", "q8_loss"][e]])
@@ -141,27 +142,27 @@ def verify(directory):
             if e
         )
         packed_loss = sum(((query(data, s[:3]) - s[3]) / 2) ** 2 for s in fits[case])
-        assert math.isclose(selected_loss, float(r["fit_sse"]), rel_tol=1e-9, abs_tol=1e-10)
-        assert math.isclose(packed_loss, float(r["fit_sse"]), rel_tol=1e-9, abs_tol=1e-10), prefix
+        require(math.isclose(selected_loss, float(r["fit_sse"]), rel_tol=1e-9, abs_tol=1e-10))
+        require(math.isclose(packed_loss, float(r["fit_sse"]), rel_tol=1e-9, abs_tol=1e-10), prefix)
         grouped.setdefault((case, budget), {})[method] = float(r["fit_sse"])
     for values in grouped.values():
-        assert set(values) == {"f32", "q16", "q8", "joint"}
-        assert values["joint"] <= min(values.values()) + 1e-10
+        require(set(values) == {"f32", "q16", "q8", "joint"})
+        require(values["joint"] <= min(values.values()) + 1e-10)
     surfaces = rows(directory / "surfaces.csv")
-    assert len(surfaces) == (len(fields) + expected_cases) * len(config["resolutions"])
-    assert len({(r["case"], r["budget"], r["method"], r["cells"]) for r in surfaces}) == len(
-        surfaces
+    require(len(surfaces) == (len(fields) + expected_cases) * len(config["resolutions"]))
+    require(
+        len({(r["case"], r["budget"], r["method"], r["cells"]) for r in surfaces}) == len(surfaces)
     )
-    assert len(rows(directory / "timings.csv")) == 3 * len(fields)
-    assert len(rows(directory / "construction.csv")) == 4 * expected_cases
+    require(len(rows(directory / "timings.csv")) == 3 * len(fields))
+    require(len(rows(directory / "construction.csv")) == 4 * expected_cases)
     source_manifest = directory / "source/source_hashes.json"
     if source_manifest.exists():
         for name, digest in json.loads(source_manifest.read_text()).items():
-            assert sha(directory / "source" / name) == digest, f"Frozen source changed: {name}"
+            require(sha(directory / "source" / name) == digest, f"Frozen source changed: {name}")
     manifest = directory / "SHA256SUMS.json"
     if manifest.exists():
         for name, digest in json.loads(manifest.read_text()).items():
-            assert sha(directory / name) == digest, f"Hash mismatch: {name}"
+            require(sha(directory / name) == digest, f"Hash mismatch: {name}")
     print(
         f"Verified {len(fields)} fields: byte coverage, choices, independent packed SSE, caps,"
         " joint inequalities and evidence hashes.",
@@ -344,20 +345,20 @@ def report(directory, config, metrics, surfaces):
 def verify_archives(directory):
     outer = json.loads((directory / "SHA256SUMS.json").read_text())
     for name, digest in outer.items():
-        assert sha(directory / name) == digest, f"Publication hash mismatch: {name}"
+        require(sha(directory / name) == digest, f"Publication hash mismatch: {name}")
     with zipfile.ZipFile(directory / "evidence.zip") as archive:
         manifest = json.loads(archive.read("SHA256SUMS.json"))
     found = set()
     for path in sorted(directory.glob("*.zip")):
         with zipfile.ZipFile(path) as archive:
-            assert archive.testzip() is None
+            require(archive.testzip() is None)
             for name in archive.namelist():
                 if name == "SHA256SUMS.json":
                     continue
-                assert name not in found, f"Duplicate archive member: {name}"
+                require(name not in found, f"Duplicate archive member: {name}")
                 found.add(name)
-                assert hashlib.sha256(archive.read(name)).hexdigest() == manifest[name], name
-    assert found == set(manifest), "Missing archived evidence"
+                require(hashlib.sha256(archive.read(name)).hexdigest() == manifest[name], name)
+    require(found == set(manifest), "Missing archived evidence")
     print(f"Verified {len(found)} archived files, CRCs, and SHA-256 hashes.")
 
 
@@ -375,8 +376,8 @@ def main():
         verify_archives(directory)
         return
     if args.run:
-        assert args.exe and args.exe.is_file()
-        assert not directory.exists()
+        require(args.exe and args.exe.is_file())
+        require(not directory.exists())
         snapshot = directory.with_name(directory.name + "-source")
         snapshot.mkdir(parents=True, exist_ok=False)
         paths = [ROOT / "CMakeLists.txt", ROOT / "docs/precision-protocol.md"]

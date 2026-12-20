@@ -12,6 +12,7 @@ from script_paths import ROOT
 from generalization_common import json_write
 from generalization_prepare import create_reference
 from hashing import sha
+from verification import require
 
 
 def main():
@@ -26,8 +27,8 @@ def main():
     directory = a.directory.resolve()
     exe = a.exe.resolve()
     summary = json.loads((directory / "oracle-audit/SUMMARY.json").read_text())
-    assert summary["all_passed"] and summary["chosen_oracle"] == "EPICK-audited"
-    assert not (directory / "FROZEN.json").exists()
+    require(summary["all_passed"] and summary["chosen_oracle"] == "EPICK-audited")
+    require(not (directory / "FROZEN.json").exists())
     geometries = json.loads((directory / "qualification.json").read_text())
     for i, g in enumerate(geometries):
         if g["shape"] != "mesh":
@@ -43,9 +44,10 @@ def main():
         if (folder / "metadata.json").exists():
             g = json.loads((folder / "metadata.json").read_text())
         else:
-            assert (
-                not folder.exists()
-            ), "Preserve incomplete reference and choose a new qualification attempt directory"
+            require(
+                (not folder.exists()),
+                "Preserve incomplete reference and choose a new qualification attempt directory",
+            )
             print("Qualifying audited fast reference", g["id"], flush=True)
             g = create_reference(g, folder, exe, seed=880001 + i * 1000)
             json_write(folder / "metadata.json", g)

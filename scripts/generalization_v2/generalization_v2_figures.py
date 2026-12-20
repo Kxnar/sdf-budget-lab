@@ -14,6 +14,7 @@ from script_paths import ROOT
 from generalization_common import CAPS, check_hashes, json_write, manifest, obj, reference_dir, rows
 from generalization_v2_run import validate_freeze
 from hashing import sha
+from verification import require
 
 
 def main():
@@ -28,7 +29,7 @@ def main():
     d = a.directory.resolve()
     f = validate_freeze(d, False)
     verification = json.loads((d / "verification/VERIFIED.json").read_text())
-    assert verification["frozen_sha256"] == sha(d / "FROZEN.json")
+    require(verification["frozen_sha256"] == sha(d / "FROZEN.json"))
     check_hashes(d / "verification", json.loads((d / "verification/SHA256SUMS.json").read_text()))
     out = ROOT / "docs/generalization-v2/final"
     out.mkdir(parents=True, exist_ok=True)

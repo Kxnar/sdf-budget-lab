@@ -13,6 +13,7 @@ from script_paths import script_path
 from compact_mesh import decode, exact_sign, rational, ray_events, source_check
 from generalization_common import json_write, manifest, mesh_topology, obj, rows
 from hashing import sha
+from verification import require
 
 
 def brute_distance(vertices, faces, points):
@@ -89,8 +90,8 @@ def verify(folder, ref, g, pilot=False):
     vertices, faces = decoded["vertices"], decoded["triangles"]
     source, source_faces = obj(g["normalized_mesh"])
     displacement = source_check(decoded, source, source_faces)
-    assert construction["actual_bytes"] == construction["object_bytes"] + len(data)
-    assert (
+    require(construction["actual_bytes"] == construction["object_bytes"] + len(data))
+    require(
         construction["buffer_bytes"] == len(data)
         and construction["vertices"] == len(vertices)
         and construction["faces"] == len(faces)
@@ -98,7 +99,7 @@ def verify(folder, ref, g, pilot=False):
     )
     closed, euler = mesh_topology(vertices, faces)
     expected = [int(x) for x in (ref / "expected_euler.txt").read_text().split()]
-    assert closed and euler == expected
+    require(closed and euler == expected)
     scalar = True
     unresolved = False
     metrics = []
@@ -111,10 +112,10 @@ def verify(folder, ref, g, pilot=False):
         ).reshape(-1, 4)
         pred = np.fromfile(folder / (name + "_pred.bin"), dtype="<f8")
         flags = np.fromfile(folder / (name + "_flags.bin"), dtype="u1")
-        assert len(pred) == len(flags)
+        require(len(pred) == len(flags))
         if pilot and name in ("uniform", "near"):
             samples = samples[: len(pred)]
-        assert len(pred) == len(samples)
+        require(len(pred) == len(samples))
         bad = int(np.sum((flags & 1) == 0))
         nonfinite = int(np.sum(~np.isfinite(pred)))
         unresolved |= bad > 0 or nonfinite > 0
@@ -156,7 +157,7 @@ def verify(folder, ref, g, pilot=False):
             for group in g["feature_groups"]:
                 for sign in (-1, 1):
                     mask = (groups == group) & (samples[:, 3] * sign > 2e-9)
-                    assert mask.any()
+                    require(mask.any())
                     recall = float(np.mean(pred[mask] * sign > 0))
                     probe_pass &= recall >= 0.95
                     recalls.append(dict(group=group, sign=sign, recall=recall))
@@ -170,14 +171,14 @@ def verify(folder, ref, g, pilot=False):
     signs = []
     for p in points:
         signs.append(exact_sign(rational(p), tris, xyz))
-    assert all(s is not None for s in signs), "Independent parity unresolved"
+    require(all(s is not None for s in signs), "Independent parity unresolved")
     signed = dist * np.array(signs)
     np.testing.assert_allclose(signed, native, atol=3e-12, rtol=2e-8)
     np.savez(folder / "independent_oracle.npz", points=points, native=native, independent=signed)
     rays = np.loadtxt(ref / "rays.txt")
     reference = [np.fromstring(r["roots"], sep=";") for r in rows(ref / "reference_roots.csv")]
     cpp = rows(folder / "roots.csv")
-    assert len(cpp) == len(rays)
+    require(len(cpp) == len(rays))
     ray_results = []
     width = True
     count_failures = 0
@@ -213,10 +214,10 @@ def verify(folder, ref, g, pilot=False):
             expected_sign.extend(np.where(np.arange(len(cuts) - 1) % 2, -1, 1))
         times.extend(ray[[7, 8]])
         expected_sign.extend([1, 1])
-        assert len(times) == len(native_w)
+        require(len(times) == len(native_w))
         sign_ok = True
         for t, sign, r in zip(times, expected_sign, native_w):
-            assert float(r["t"]) == t
+            require(float(r["t"]) == t)
             point = ray[1:4] + ray[4:7] * t
             actual = exact_sign(rational(point), tris, xyz)
             native_sign = (
@@ -225,9 +226,10 @@ def verify(folder, ref, g, pilot=False):
                 else None
             )
             if native_sign is not None:
-                assert (
-                    actual == native_sign
-                ), "Independent interval sign disagrees with standalone native query"
+                require(
+                    (actual == native_sign),
+                    "Independent interval sign disagrees with standalone native query",
+                )
             sign_ok &= actual == sign and native_sign == sign
         sign_failures += not sign_ok
         width &= sign_ok
@@ -274,9 +276,10 @@ def verify(folder, ref, g, pilot=False):
             )
         )
         nr = next(r for r in rows(folder / "topology.csv") if int(r["cells"]) == level)
-        assert closed == bool(int(nr["closed"])) and chi == [
-            int(x) for x in nr["component_euler"].split(";")
-        ]
+        require(
+            closed == bool(int(nr["closed"]))
+            and chi == [int(x) for x in nr["component_euler"].split(";")]
+        )
     joint = scalar and probe_pass and width and topology_pass and not unresolved
     status = (
         "reference_unresolved"

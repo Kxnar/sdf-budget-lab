@@ -13,6 +13,7 @@ from script_paths import ROOT
 from generalization_common import brute_mesh, json_write, manifest, reference_dir, rows
 from generalization_v2_feasibility import virtual_query
 from hashing import sha
+from verification import require
 
 old = ROOT / "runs/generalization-v1"
 base = ROOT / "runs/generalization-v2"
@@ -72,7 +73,7 @@ for g in frozen["geometries"]:
     pred = brute_mesh(g, samples[:, :3])
     np.testing.assert_allclose(pred, samples[:, 3], atol=2e-10, rtol=2e-9)
     mismatch = (pred * np.sign(samples[:, 3]) <= 0) & (np.abs(samples[:, 3]) > 2e-9)
-    assert not mismatch.any()
+    require(not mismatch.any())
     np.savez(out / f"{g['id']}.npz", points=samples[:, :3], oracle=samples[:, 3], independent=pred)
     record = dict(
         geometry=g["id"],

@@ -1,5 +1,4 @@
 #include "sdf/metrics.hpp"
-#include <chrono>
 #include <limits>
 #include <numeric>
 
@@ -61,26 +60,14 @@ Timing time_queries(const Distance& f, const Samples& samples, unsigned repeats)
     if (samples.empty() || repeats < 3) {
         throw std::invalid_argument("Timing needs samples and at least three repeats");
     }
-    volatile double sink = 0;
-    double checksum = 0;
-    for (const auto& s : samples) {
-        checksum += f(s.point);
-    }
-    sink = checksum;
+    double checksum = warm_queries(f, samples);
     std::vector<double> times;
+    times.reserve(repeats);
     for (unsigned r = 0; r < repeats; ++r) {
-        const auto start = std::chrono::steady_clock::now();
-        double sum = 0;
-        for (const auto& s : samples) {
-            sum += f(s.point);
-        }
-        const auto end = std::chrono::steady_clock::now();
-        sink = sum;
-        times.push_back(std::chrono::duration<double, std::nano>(end - start).count() /
-                        samples.size());
-        checksum += sum;
+        const auto batch = measure_query_batch(f, samples);
+        times.push_back(batch.ns_per_query);
+        checksum += batch.checksum;
     }
-    (void)sink;
     std::sort(times.begin(), times.end());
     return {times[times.size() / 2],
             times[static_cast<std::size_t>(std::ceil(0.95 * times.size())) - 1], checksum};

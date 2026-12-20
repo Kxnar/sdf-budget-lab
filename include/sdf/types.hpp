@@ -70,6 +70,20 @@ struct Box {
                 {i & 1 ? hi.x : mid.x, i & 2 ? hi.y : mid.y, i & 4 ? hi.z : mid.z}};
     }
 
+    // Query traversal needs both the octant and its bounds. Reuse each comparison
+    // for both, assigning points on a split plane to the upper half as in octant().
+    unsigned descend(Vec3 p) {
+        const auto mid = (lo + hi) * 0.5;
+        unsigned child_index = 0;
+        for (int axis = 0; axis < 3; ++axis) {
+            const bool upper = p[axis] >= mid[axis];
+            child_index |= unsigned(upper) << axis;
+            lo[axis] = upper ? mid[axis] : lo[axis];
+            hi[axis] = upper ? hi[axis] : mid[axis];
+        }
+        return child_index;
+    }
+
     double scale() const {
         return std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
     }

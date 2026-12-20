@@ -13,6 +13,7 @@ import script_paths  # noqa: F401
 # isort: split
 from distortion_analysis import oracle
 from tail_evidence import close, rows
+from verification import require
 
 
 def verify_selection(directory):
@@ -37,7 +38,7 @@ def verify_selection(directory):
             visit(first + c, depth + 1, xyz * 2 + side)
 
     visit(0, 0, np.zeros(3, dtype=np.int64))
-    assert next_node == 37449
+    require(next_node == 37449)
     for allocation in allocations:
         case, method = allocation["case"], allocation["method"]
         k = policy["k"] if method == "risk_q8" else 32
@@ -55,7 +56,7 @@ def verify_selection(directory):
         ).astype(np.float32)
         offset = values.min(axis=1)
         scale = ((values.max(axis=1).astype(float) - offset) / 255).astype(np.float32)
-        assert np.all(scale > 0)
+        require(np.all(scale > 0))
         quant = np.clip(
             np.floor((values.astype(float) - offset[:, None]) / scale[:, None] + 0.5), 0, 255
         )
@@ -75,12 +76,12 @@ def verify_selection(directory):
             [r for r in selections if r["case"] == case and r["method"] == method],
             key=lambda r: int(r["rank"]),
         )
-        assert [int(r["node"]) for r in chosen] == ranked, case
+        require([int(r["node"]) for r in chosen] == ranked, case)
         data = (directory / "fields" / f"{case}_6_{method}.bin").read_bytes()
         retained = 0
         for r in chosen:
             node = int(r["node"])
-            assert int(r["fit_count"]) == counts[node]
+            require(int(r["fit_count"]) == counts[node])
             close(losses[node], r["q8_loss"], "ranked residual SSE")
             xyz = np.argwhere(ids == node)[0]
             cell_lo = -1 + xyz / 16
@@ -100,16 +101,17 @@ def verify_selection(directory):
                 depth += 1
             (desc,) = struct.unpack_from("<I", data, pos)
             keep = depth == 5 and not desc & 3
-            assert keep == bool(int(r["retained"]))
+            require(keep == bool(int(r["retained"])))
             retained += keep
-        assert int(allocation["retained_parents"]) == retained
-        assert int(allocation["selected_parents"]) == len(chosen)
-        assert int(allocation["candidate_nodes"]) == 37449 + 8 * len(chosen)
+        require(int(allocation["retained_parents"]) == retained)
+        require(int(allocation["selected_parents"]) == len(chosen))
+        require(int(allocation["candidate_nodes"]) == 37449 + 8 * len(chosen))
         cost = next(r for r in costs if r["case"] == case and r["method"] == method)
         q = policy.get("quadrature", 0) if method == "risk_q8" else 0
-        assert int(cost["oracle_calls"]) == config["fit"] + 8 * (
-            37449 + 8 * len(chosen)
-        ) + q**3 * len(chosen)
+        require(
+            int(cost["oracle_calls"])
+            == config["fit"] + 8 * (37449 + 8 * len(chosen)) + q**3 * len(chosen)
+        )
         if q:
             expected = []
             for r in chosen:

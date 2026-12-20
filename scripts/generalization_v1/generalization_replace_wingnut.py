@@ -15,15 +15,16 @@ from script_paths import ROOT
 from generalization_common import json_write, mesh_topology, obj
 from generalization_prepare import REV
 from hashing import sha
+from verification import require
 
 
 def main():
     directory = ROOT / "runs/generalization-v1"
-    assert not (directory / "FROZEN.json").exists()
+    require(not (directory / "FROZEN.json").exists())
     geometries = json.loads((directory / "qualification.json").read_text())
     old = next(g for g in geometries if g["id"] == "14_wingnut")
     log = (directory / "oracle-audit/14_wingnut/comparison.log").read_text()
-    assert "Self-intersecting mesh" in log
+    require("Self-intersecting mesh" in log)
     json_write(
         directory / "inputs/REJECTED-wingnut.json",
         dict(
@@ -42,7 +43,7 @@ def main():
     urllib.request.urlretrieve(source + "README.md", readme)
     v, f = obj(raw)
     closed, euler = mesh_topology(v, f)
-    assert closed
+    require(closed)
     center = (v.min(axis=0) + v.max(axis=0)) / 2
     radius = np.linalg.norm(v - center, axis=1).max()
     scale = 0.75 / radius

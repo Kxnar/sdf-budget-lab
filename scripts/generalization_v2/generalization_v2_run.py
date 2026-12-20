@@ -16,6 +16,7 @@ from script_paths import ROOT
 # isort: split
 from generalization_common import CAPS, METHODS, check_hashes, json_write, manifest, reference_dir
 from hashing import sha
+from verification import require
 
 FIT_SEEDS = list(range(340, 345))
 COMPACT = {"compact_f64": 1, "compact_f32": 2, "compact_Q24": 3}
@@ -33,12 +34,12 @@ def expected_jobs(frozen):
 
 def validate_freeze(directory, check_source=True):
     f = json.loads((directory / "FROZEN.json").read_text())
-    assert (
+    require(
         f["protocol"] == "generalization-v2-compact"
         and f["fit_seeds"] == FIT_SEEDS
         and f["caps"] == CAPS
     )
-    assert (
+    require(
         f["methods"] == METHODS + list(COMPACT)
         and f["selected_codec"] == "Q24"
         and f["process_guard_bytes"] == GUARD
@@ -53,18 +54,19 @@ def validate_freeze(directory, check_source=True):
     ]:
         check_hashes(directory / folder, f[key])
     for name, h in f["executable_sha256"].items():
-        assert sha(directory / "source" / name) == h
-    assert sha(directory / "FINAL_POLICY.txt") == f["final_policy_sha256"]
+        require(sha(directory / "source" / name) == h)
+    require(sha(directory / "FINAL_POLICY.txt") == f["final_policy_sha256"])
     return f
 
 
 def freeze(directory):
-    assert (directory / "REFERENCES_COMPLETE.json").exists() and not (
-        directory / "FROZEN.json"
-    ).exists()
-    assert not (directory / "jobs").exists(), "Freeze must precede all held-out fields"
+    require(
+        (directory / "REFERENCES_COMPLETE.json").exists()
+        and not (directory / "FROZEN.json").exists()
+    )
+    require(not (directory / "jobs").exists(), "Freeze must precede all held-out fields")
     selection = ROOT / "runs/generalization-v2/compact-development-v2/SELECTION.json"
-    assert json.loads(selection.read_text())["winner"] == "Q24"
+    require(json.loads(selection.read_text())["winner"] == "Q24")
     target = directory / "source"
     target.mkdir()
     files = [
@@ -124,7 +126,7 @@ def freeze(directory):
             " 100000, no unmatched speed ratio"
         ),
     )
-    assert len(f["geometries"]) == 4 and len(expected_jobs(f)) == 156
+    require(len(f["geometries"]) == 4 and len(expected_jobs(f)) == 156)
     json_write(directory / "FROZEN.json", f)
     validate_freeze(directory)
     print("FROZEN", directory / "FROZEN.json", sha(directory / "FROZEN.json"), flush=True)
@@ -215,10 +217,10 @@ def main():
             executable_sha256=sha(exe),
         )
         if (folder / "SHA256SUMS.json").exists():
-            assert json.loads((folder / "job.json").read_text()) == identity
+            require(json.loads((folder / "job.json").read_text()) == identity)
             check_hashes(folder, json.loads((folder / "SHA256SUMS.json").read_text()))
             continue
-        assert not folder.exists(), "Incomplete attempt retained; investigate before resume"
+        require(not folder.exists(), "Incomplete attempt retained; investigate before resume")
         ref = reference_dir(d, g)
         command = (
             [str(exe), str(ref / "geometry.txt"), str(ref), str(folder), str(COMPACT[m])]
@@ -249,12 +251,14 @@ def main():
             raise RuntimeError(
                 f"{name}: {status}; preserve and checkpoint implementation before continuing"
             )
-        assert (folder / "COMPLETE").exists()
+        require((folder / "COMPLETE").exists())
         json_write(folder / "SHA256SUMS.json", manifest(folder))
         print(f'{i+1}/{len(jobs)} {name} {result["seconds"]:.1f}s', flush=True)
     if not a.only:
-        assert all(
-            (d / "jobs" / f"{g['id']}_{s}_{m}" / "SHA256SUMS.json").exists() for g, s, m in jobs
+        require(
+            all(
+                (d / "jobs" / f"{g['id']}_{s}_{m}" / "SHA256SUMS.json").exists() for g, s, m in jobs
+            )
         )
         json_write(d / "RUN_COMPLETE.tmp", dict(jobs=len(jobs), frozen_sha256=fh))
         (d / "RUN_COMPLETE.tmp").replace(d / "RUN_COMPLETE.json")

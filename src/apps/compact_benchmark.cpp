@@ -17,28 +17,6 @@ using namespace sdf;
 namespace fs = std::filesystem;
 using namespace sdf::bench;
 
-template <class T> void binary(const fs::path& p, const std::vector<T>& v) {
-    std::ofstream f(p, std::ios::binary);
-    f.exceptions(std::ios::badbit | std::ios::failbit);
-    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size() * sizeof(T)));
-}
-
-Samples samples(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary | std::ios::ate);
-    if (!f || std::size_t(f.tellg()) % sizeof(Sample)) {
-        throw std::runtime_error("Invalid query samples");
-    }
-    Samples v(std::size_t(f.tellg()) / sizeof(Sample));
-    f.seekg(0);
-    f.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * sizeof(Sample)));
-    for (auto s : v) {
-        if (!Box{}.contains(s.point) || !std::isfinite(s.distance)) {
-            throw std::runtime_error("Invalid query coordinate/label");
-        }
-    }
-    return v;
-}
-
 void guard() {
     if (peak_memory_bytes() > 1610612736ull) {
         throw std::runtime_error("resource_unresolved: exact 1.5GiB process guard exceeded");
@@ -168,7 +146,7 @@ int main(int argc, char** argv) {
         metrics << "set,count,unresolved,nonfinite,rmse,cvar99,max_error,seconds\n";
         bool scalar = true, unresolved = false;
         for (std::string name : {"uniform", "near", "probes", "audit"}) {
-            auto s = samples(ref / (name + ".bin"));
+            auto s = load_samples(ref / (name + ".bin"));
             if (limit && (name == "uniform" || name == "near") && s.size() > limit) {
                 s.resize(limit);
             }
@@ -379,20 +357,14 @@ int main(int argc, char** argv) {
         }
         auto timing = output(dir / "timing.csv");
         timing << "repeat,count,ns,checksum\n";
-        auto warm = samples(ref / "uniform.bin");
+        auto warm = load_samples(ref / "uniform.bin");
         warm.resize(std::min<std::size_t>(4096, warm.size()));
         if (!unresolved) {
-            for (auto s : warm) {
-                q(s.point);
-            }
+            warm_queries(q, warm);
             for (unsigned i = 0; i < 9; ++i) {
-                start = Clock::now();
-                double checksum = 0;
-                for (auto s : warm) {
-                    checksum += q(s.point);
-                }
-                timing << i << ',' << warm.size() << ',' << seconds(start) * 1e9 / warm.size()
-                       << ',' << checksum << '\n';
+                const auto batch = measure_query_batch(q, warm);
+                timing << i << ',' << warm.size() << ',' << batch.ns_per_query << ','
+                       << batch.checksum << '\n';
             }
         }
         auto st = field.statistics();

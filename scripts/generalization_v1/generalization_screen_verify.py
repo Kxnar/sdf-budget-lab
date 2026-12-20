@@ -13,6 +13,7 @@ import script_paths  # noqa: F401
 from generalization_common import check_hashes, csv_write, json_write, manifest, rows
 from generalization_verify import verify_job
 from hashing import sha
+from verification import require
 
 
 def main():
@@ -34,7 +35,7 @@ def main():
         # so declarations made before and after the src/ reorganization both resolve.
         if Path(p.replace("\\", "/")).name == "generalization_benchmark.cpp"
     )
-    assert sha(path) == expected, "Executed source snapshot changed"
+    require(sha(path) == expected, "Executed source snapshot changed")
     check_hashes(snapshot, json.loads((snapshot / "SHA256SUMS.json").read_text()))
     all_rows = []
     total = 0
@@ -73,7 +74,7 @@ def main():
                     r["strict_probe_clarified_pass"] = r["pass"] and r["probe_max_pass"]
                 all_rows.extend(rr)
                 total += q
-    assert len(all_rows) == 1320
+    require(len(all_rows) == 1320)
     csv_write(out / "matrix.csv", all_rows)
     json_write(
         out / "VERIFIED.json",

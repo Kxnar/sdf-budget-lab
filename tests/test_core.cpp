@@ -28,6 +28,28 @@ template <class F> void throws(F f, const std::string& message) {
     check(caught, message);
 }
 
+void traversal() {
+    const Box domain{{-2, -3, -4}, {4, 5, 6}};
+    for (double x : {0., .5, 1.}) {
+        for (double y : {0., .5, 1.}) {
+            for (double z : {0., .5, 1.}) {
+                const Vec3 p = domain.point({x, y, z});
+                auto box = domain;
+                for (int level = 0; level < 6; ++level) {
+                    const auto index = box.octant(p);
+                    const auto expected = box.child(index);
+                    check(box.descend(p) == index, "Child index on boundary");
+                    for (int axis = 0; axis < 3; ++axis) {
+                        check(box.lo[axis] == expected.lo[axis] &&
+                                  box.hi[axis] == expected.hi[axis],
+                              "Child bounds on boundary");
+                    }
+                }
+            }
+        }
+    }
+}
+
 void fields() {
     const Distance plane = [](Vec3 p) { return 0.25 * p.x - 0.5 * p.y + 0.125 * p.z + 0.375; };
     auto sphere = analytic_oracle("sphere", 0.04);
@@ -122,7 +144,16 @@ void metrics() {
     close(signs.inside_recall, 1, 0, "Inside recall");
     close(signs.outside_recall, 0, 0, "Outside recall");
     throws([&] { evaluate([](Vec3) { return 0.; }, {}); }, "Empty metric input");
-    const auto timing = time_queries([](Vec3 p) { return p.x; }, s, 3);
+    unsigned calls = 0;
+    auto query = [&](Vec3 p) {
+        ++calls;
+        return p.x;
+    };
+    const auto timing = time_queries(query, s, 3);
+    check(calls == 4 * s.size(), "One warmup and three measured batches");
+    close(timing.checksum, 4 * 5050., 0, "Checksum includes warmup");
+    check(timing.p95_batch_ns >= timing.median_ns, "Batch timing order");
+    throws([&] { measure_query_batch(query, {}); }, "Reject empty batch");
     check(timing.median_ns >= 0 && std::isfinite(timing.checksum), "Valid timing/checksum");
 }
 
@@ -156,6 +187,7 @@ void meshes(const std::filesystem::path& fixtures) {
 
 int main(int argc, char** argv) {
     try {
+        traversal();
         fields();
         oracles();
         metrics();

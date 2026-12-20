@@ -116,7 +116,7 @@ class HarnessTests(unittest.TestCase):
         np.testing.assert_array_equal(depth, [7, 1])
         np.testing.assert_allclose(values, [-0.05, 1], atol=1e-8)
 
-    def test_native_cache_identity_tail_and_conflict_rejection(self):
+    def native_benchmark(self):
         exe = Path(
             os.environ.get(
                 "SDF_GENERALIZATION_BENCH_EXE",
@@ -127,6 +127,32 @@ class HarnessTests(unittest.TestCase):
             if "SDF_GENERALIZATION_BENCH_EXE" in os.environ:
                 self.fail("Configured native test executable not available: " + str(exe))
             self.skipTest("Native test build not available")
+        return exe
+
+    def test_reject_corrupt_binary_samples(self):
+        exe = self.native_benchmark()
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = Path(tmp)
+            spec = ref / "geometry.txt"
+            spec.write_text('test torus .035 0 0 .0175 1 0 0 0 1 0 0 0 1 0 0 0 ""\n')
+            for index, (data, error) in enumerate(
+                [
+                    (b"truncated", "Invalid sample file"),
+                    (struct.pack("<4d", 2, 0, 0, 0), "Invalid query coordinate/label"),
+                    (struct.pack("<4d", 0, 0, 0, float("nan")), "Invalid query coordinate/label"),
+                ]
+            ):
+                (ref / "uniform.bin").write_bytes(data)
+                result = subprocess.run(
+                    [exe, "fit", spec, ref, ref / f"job{index}", "240", "grid", "8192"],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_native_cache_identity_tail_and_conflict_rejection(self):
+        exe = self.native_benchmark()
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             spec = d / "geometry.txt"

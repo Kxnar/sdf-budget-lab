@@ -15,6 +15,7 @@ from script_paths import script_path
 from distortion_analysis import SHIFT, decode, intervals, layout, oracle
 from hashing import sha
 from tail_evidence import close, hashes, rows, write_csv
+from verification import require, require_completed
 
 
 def mesh_check(path, shape):
@@ -34,9 +35,9 @@ def mesh_check(path, shape):
 
     edges, links = {}, {}
     for f in faces:
-        assert len(f) == len(set(f)) == 3
+        require(len(f) == len(set(f)) == 3)
         a, b, c = f
-        assert (
+        require(
             np.linalg.norm(
                 np.cross(np.array(vertices[b]) - vertices[a], np.array(vertices[c]) - vertices[a])
             )
@@ -75,8 +76,8 @@ def mesh_check(path, shape):
 
 
 def verify(directory, out, widths=True):
-    assert not out.exists(), "Use new analysis directory"
-    assert (directory / "COMPLETE").exists() and (directory / "EXIT_CODE").read_text() == "0"
+    require(not out.exists(), "Use new analysis directory")
+    require_completed(directory)
     hashes(directory)
     hashes(directory.with_name(directory.name + "-source"))
     out.mkdir(parents=True)
@@ -86,7 +87,7 @@ def verify(directory, out, widths=True):
         rows(directory / f) for f in ("metrics.csv", "allocation.csv", "construction.csv")
     ]
     fields = [r for r in metrics if r["dataset"] == "probes"]
-    assert len(fields) == 20
+    require(len(fields) == 20)
     expected = {
         (s, f, str(seed), m)
         for s, fs in [("torus", [0.035, 0.06, 0.1]), ("double_sphere", [0.06, 0.1])]
@@ -94,7 +95,7 @@ def verify(directory, out, widths=True):
         for seed in [policy["seed_start"], policy["seed_start"] + 1]
         for m in ["baseline_q8", "risk_q8"]
     }
-    assert {(r["shape"], float(r["feature"]), r["seed"], r["method"]) for r in fields} == expected
+    require({(r["shape"], float(r["feature"]), r["seed"], r["method"]) for r in fields} == expected)
     summaries, width_rows = [], []
     verified = 0
     for r in fields:
@@ -103,7 +104,7 @@ def verify(directory, out, widths=True):
         name = f"{case}_6_{method}"
         data = (directory / "fields" / f"{name}.bin").read_bytes()
         layout(data, method, 6)
-        assert len(data) + config["field_object_bytes"] == int(r["bytes"]) <= 32768
+        require(len(data) + config["field_object_bytes"] == int(r["bytes"]) <= 32768)
         a = next(a for a in allocations if a["case"] == case and a["method"] == method)
         for ds in ("fit", "uniform", "near", "probes"):
             sample = np.loadtxt(
@@ -121,7 +122,7 @@ def verify(directory, out, widths=True):
                 if m["case"] == case and m["method"] == method and m["dataset"] == ds
             )
             error = np.abs(pred - sample[:, 3])
-            assert len(sample) == int(m["count"])
+            require(len(sample) == int(m["count"]))
             close(error.mean(), m["mae"], "MAE")
             close(np.sort(error)[-math.ceil(0.01 * len(error)) :].mean(), m["cvar99"], "CVaR99")
             for sign, key in ((-1, "inside_recall"), (1, "outside_recall")):
@@ -151,14 +152,14 @@ def verify(directory, out, widths=True):
             verified += len(sample)
         cost = next(c for c in costs if c["case"] == case and c["method"] == method)
         k = policy["k"] if method == "risk_q8" else 32
-        assert int(a["candidate_nodes"]) == 37449 + 8 * int(a["selected_parents"])
-        assert int(a["selected_parents"]) <= k
+        require(int(a["candidate_nodes"]) == 37449 + 8 * int(a["selected_parents"]))
+        require(int(a["selected_parents"]) <= k)
         extra_count = (
             policy.get("quadrature", 0) ** 3 * int(a["selected_parents"])
             if method == "risk_q8"
             else 0
         )
-        assert (
+        require(
             int(cost["oracle_calls"]) == config["fit"] + 8 * int(a["candidate_nodes"]) + extra_count
         )
         close(
@@ -238,18 +239,18 @@ def verify(directory, out, widths=True):
     verify_selection(directory)
     if not policy["quick"]:
         surfaces = rows(directory / "surfaces.csv")
-        assert len(surfaces) == 90
+        require(len(surfaces) == 90)
         for r in surfaces:
             if r["method"] == "oracle":
                 probe_pass = True
             else:
                 m = next(m for m in fields if m["case"] == r["case"] and m["method"] == r["method"])
                 probe_pass = min(float(m["inside_recall"]), float(m["outside_recall"])) >= 0.95
-            assert bool(int(r["probe_pass"])) == probe_pass
+            require(bool(int(r["probe_pass"])) == probe_pass)
             mesh = directory / "meshes" / f"{r['case']}_{r['depth']}_{r['method']}_{r['cells']}.obj"
             passed = mesh_check(mesh, r["shape"])
-            assert passed == bool(int(r["topology_pass"]))
-            assert bool(int(r["success"])) == (passed and probe_pass)
+            require(passed == bool(int(r["topology_pass"])))
+            require(bool(int(r["success"])) == (passed and probe_pass))
         recovery = []
         for shape in ("torus", "double_sphere"):
             for method in ("baseline_q8", "risk_q8"):
@@ -264,7 +265,7 @@ def verify(directory, out, widths=True):
                         and r["method"] in ("oracle", method)
                         and int(r["cells"]) in (64, 96)
                     ]
-                    assert len(checks) == 8
+                    require(len(checks) == 8)
                     passes[f] = all(int(r["success"]) for r in checks)
                 for f in features:
                     recovery.append(

@@ -15,6 +15,7 @@ from script_paths import ROOT, script_path
 from generalization_common import csv_write, json_write, manifest, reference_dir, rows
 from generalization_v2_rays import decoded_corners, transitions
 from hashing import sha
+from verification import require
 
 
 def virtual_query(segments, ray, encoding, times):
@@ -42,7 +43,7 @@ def verify_geometry(g, ref, folder):
     ray_details = []
     for depth in (7, 9, 12):
         probe_cells = np.fromfile(folder / f"probe_cells_{depth}.bin", dtype="<f8").reshape(-1, 16)
-        assert len(probe_cells) == len(probes)
+        require(len(probe_cells) == len(probes))
         width = probe_cells[:, 5:8] - probe_cells[:, 2:5]
         np.testing.assert_array_equal(width, np.full_like(width, 2 / (1 << depth)))
         for encoding in ("q8", "f32", "f64"):
@@ -77,7 +78,7 @@ def verify_geometry(g, ref, folder):
                 segments = np.fromfile(folder / f"segments_{depth}_{i}.bin", dtype="<f8").reshape(
                     -1, 16
                 )
-                assert segments[0, 0] == ray[7] and segments[-1, 1] == ray[8]
+                require(segments[0, 0] == ray[7] and segments[-1, 1] == ray[8])
                 np.testing.assert_array_equal(segments[:-1, 1], segments[1:, 0])
                 np.testing.assert_array_equal(
                     segments[:, 5:8] - segments[:, 2:5],
@@ -217,7 +218,7 @@ def main():
         ref = reference_dir(old, g)
         folder = out / g["id"]
         if not (folder / "COMPLETE").exists():
-            assert not folder.exists(), "Incomplete diagnostic preserved; use a fresh version"
+            require(not folder.exists(), "Incomplete diagnostic preserved; use a fresh version")
             with (out / (g["id"] + ".log")).open("w") as log:
                 subprocess.run(
                     [str(exe), "virtual", str(ref / "geometry.txt"), str(ref), str(folder)],
@@ -228,7 +229,7 @@ def main():
         all_rows.extend(verify_geometry(g, ref, folder))
         csv_write(out / "summary.csv", all_rows)
     if not a.geometry:
-        assert len(all_rows) == 27
+        require(len(all_rows) == 27)
         deep = [r for r in all_rows if r["depth"] == 12]
         json_write(
             out / "CHECKPOINT.json",

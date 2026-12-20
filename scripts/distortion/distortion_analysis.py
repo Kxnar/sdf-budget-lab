@@ -15,6 +15,7 @@ import script_paths  # noqa: F401
 # isort: split
 from hashing import sha
 from tail_evidence import close, hashes, rows, write_csv
+from verification import require, require_completed
 
 SHIFT = np.array([0.017, -0.023, 0.011])
 
@@ -40,10 +41,10 @@ def decode(data, points, metadata=False):
         lo[active] = np.where(side, mid, lo[active])
         hi[active] = np.where(side, hi[active], mid)
         depth[active] += 1
-    assert not active.any(), "Unexpected depth/cycle"
+    require(not active.any(), "Unexpected depth/cycle")
     desc = words[node // 4]
     enc = desc & 3
-    assert np.all((enc == 1) | (enc == 3))
+    require(np.all((enc == 1) | (enc == 3)))
     offset = (desc & ~np.uint32(3)).astype(np.int64)
     t = (points - lo) / (hi - lo)
     result = np.zeros(len(points))
@@ -91,8 +92,8 @@ def layout(data, method, depth):
     counts = [0, 0]
 
     def claim(pos, n):
-        assert pos % 4 == 0 and 0 <= pos <= len(data) - n
-        assert not used[pos // 4 : (pos + n) // 4].any()
+        require(pos % 4 == 0 and 0 <= pos <= len(data) - n)
+        require(not used[pos // 4 : (pos + n) // 4].any())
         used[pos // 4 : (pos + n) // 4] = True
 
     def visit(node, d):
@@ -100,22 +101,22 @@ def layout(data, method, depth):
         (desc,) = struct.unpack_from("<I", data, node)
         e, pos = desc & 3, desc & ~3
         if e:
-            assert e == (1 if method == "full_f32" else 3)
+            require(e == (1 if method == "full_f32" else 3))
             claim(pos, 32 if e == 1 else 16)
-            assert d <= depth
+            require(d <= depth)
             if method.startswith("full"):
-                assert d == depth
+                require(d == depth)
             counts[1] += 1
         else:
-            assert d < depth
+            require(d < depth)
             counts[0] += 1
             for c in range(8):
                 visit(pos + 4 * c, d + 1)
 
     visit(0, 0)
-    assert used.all()
+    require(used.all())
     if method.startswith("full"):
-        assert counts == [(8**depth - 1) // 7, 8**depth]
+        require(counts == [(8**depth - 1) // 7, 8**depth])
 
 
 def intervals(data, centers, directions, feature, positive):
@@ -161,14 +162,14 @@ def intervals(data, centers, directions, feature, positive):
 def analyze(directory, out):
     if out.exists():
         raise ValueError("Analysis output must be new")
-    assert (directory / "COMPLETE").exists() and (directory / "EXIT_CODE").read_text() == "0"
+    require_completed(directory)
     hashes(directory)
     hashes(directory.with_name(directory.name + "-source"))
     out.mkdir(parents=True)
     config = json.loads((directory / "config.json").read_text())
     metrics = rows(directory / "metrics.csv")
     fields = [r for r in metrics if r["dataset"] == "probes"]
-    assert len(fields) == (10 if config["smoke"] else 50)
+    require(len(fields) == (10 if config["smoke"] else 50))
     summaries, coverage, profiles, widths, decompositions = [], [], [], [], []
     sample_cache = {}
     geometry_cache = {}
@@ -189,9 +190,9 @@ def analyze(directory, out):
         samples = sample_cache[case]
         data = (directory / "fields" / f"{name}.bin").read_bytes()
         layout(data, method, depth)
-        assert len(data) + config["field_object_bytes"] == int(row["bytes"])
+        require(len(data) + config["field_object_bytes"] == int(row["bytes"]))
         if method == "mse_q8":
-            assert int(row["bytes"]) <= 32768
+            require(int(row["bytes"]) <= 32768)
         for ds in ("uniform", "near", "probes"):
             sample = samples[ds]
             pred = decode(data, sample[:, :3])
@@ -209,7 +210,7 @@ def analyze(directory, out):
                 and r["method"] == method
                 and r["dataset"] == ds
             )
-            assert len(sample) == int(m["count"])
+            require(len(sample) == int(m["count"]))
             close(errors.mean(), m["mae"], "MAE")
             close(np.sort(errors)[-math.ceil(0.01 * len(errors)) :].mean(), m["cvar99"], "CVaR99")
             for sign, key in ((-1, "inside_recall"), (1, "outside_recall")):
@@ -266,7 +267,7 @@ def analyze(directory, out):
         # Full fields are seed-independent; retain profiles/widths once for them.
         gkey = (shape, feature, depth, method)
         if method.startswith("full") and gkey in geometry_cache:
-            assert sha(directory / "fields" / f"{name}.bin") == geometry_cache[gkey]
+            require(sha(directory / "fields" / f"{name}.bin") == geometry_cache[gkey])
             continue
         geometry_cache[gkey] = sha(directory / "fields" / f"{name}.bin")
         if shape == "torus":
@@ -387,7 +388,7 @@ def analyze(directory, out):
                         or (r["method"] == method and int(r["depth"]) == depth)
                     )
                 ]
-                assert len(selected) == (4 if config["smoke"] else 8)
+                require(len(selected) == (4 if config["smoke"] else 8))
                 passes[f] = all(int(r["success"]) for r in selected)
             threshold = next(
                 (f for f in features if all(passes[g] for g in features if g >= f)), None

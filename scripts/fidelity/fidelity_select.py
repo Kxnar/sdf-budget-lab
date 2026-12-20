@@ -12,6 +12,7 @@ from script_paths import ROOT
 # isort: split
 from hashing import sha
 from tail_evidence import hashes, rows, write_csv
+from verification import require
 
 names = ["i1-l0001", "i1-l001", "i1-l01", "i2-k128", "i2-k512", "i3-q2", "i3-q4"]
 summary = []
@@ -20,7 +21,7 @@ for name in names:
     a = d.with_name(d.name + "-verified")
     hashes(d)
     hashes(a)
-    assert (a / "VERIFIED.json").exists()
+    require((a / "VERIFIED.json").exists())
     m = [
         r for r in rows(d / "metrics.csv") if r["dataset"] == "probes" and r["method"] == "risk_q8"
     ]
@@ -33,14 +34,14 @@ for name in names:
     controls = [r for r in m if r not in targets]
     w = [r for r in rows(a / "widths.csv") if r["method"] == "risk_q8"]
     keys = {(r["case"], r["axis"]) for r in w}
-    assert len(keys) == 6
+    require(len(keys) == 6)
     dimensional = np.mean(
         [
             np.mean([abs(float(r["relative_error"])) for r in w if (r["case"], r["axis"]) == key])
             for key in keys
         ]
     )
-    assert np.isfinite(dimensional)
+    require(np.isfinite(dimensional))
     summary.append(
         dict(
             experiment=name,
@@ -59,11 +60,13 @@ chosen = min(
     [r for r in summary if r["controls_pass"]],
     key=lambda r: (-r["worst_target_recall"], r["mean_axis_relative_error"]),
 )
-assert chosen["experiment"] == "i3-q4"
+require(chosen["experiment"] == "i3-q4")
 confirm = ROOT / "runs/fidelity-dev-confirm-verified"
 hashes(confirm)
-assert all(
-    r["recovered"] == "True" for r in rows(confirm / "recovery.csv") if r["method"] == "risk_q8"
+require(
+    all(
+        r["recovered"] == "True" for r in rows(confirm / "recovery.csv") if r["method"] == "risk_q8"
+    )
 )
 out = ROOT / "runs/fidelity-frozen"
 out.mkdir(exist_ok=False)

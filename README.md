@@ -1,268 +1,225 @@
 # SDF Budget Lab
 
-A C++ numerical research project: allocate a fixed storage budget to preserve
-thin 3D geometry while controlling distance error and query latency.
+How should you spend 32 KiB to preserve a thin 3D shape?
 
-This extends the question in [neural-geometry](https://github.com/Kxnar/neural-geometry):
-what disappears when an implicit shape representation has limited capacity?
-Here, capacity is a byte budget for a classical distance field. The analytic
-shapes use the same dimensions and sign convention as that project. No neural
-models are trained by this code.
+A C++17 solver decides where to add detail and how many bits to spend per sample.
+Python experiments measure average error, tail risk and CPU query time.
 
-[First development results and their limits](docs/development.md) include
-multi-seed accuracy, feature diagnostics and visual comparisons.
+A signed distance field (SDF) tells you how far a point is from a surface. Negative means inside,
+positive means outside. In the experiment below, **the uniform grid had the lowest mean
+absolute error (MAE) across the volume and lost the entire ring.**
 
-[Fixed-candidate allocation study](docs/allocation-study.md) adds an exact
-budget DP, greedy and bounded-lookahead comparison, and a frozen alignment
-evaluation. In 216 tested case/seed/budget combinations, greedy matched the
-exact optimum; exported split gains independently certify why. This guarantee
-concerns fitting SSE within the candidate tree, not held-out geometry accuracy.
+![The grid loses the ring. Adaptive fits recover more of it, especially with a sign penalty.][ring]
 
-[Joint spatial and precision study](docs/precision-study.md) adds executable
-f32/q16/q8 packed fields, exact byte-budget allocation, and 3D surface topology
-sweeps. Across 288 fields, compression improves accuracy per byte, but joint
-precision selection adds little over fixed q8 and does not recover the thinnest
-features. The report includes decoding cost, failed surfaces and frozen evidence.
+[ring]: docs/development/analytic/torus-f0.04/comparison_32768.png
 
-[Direct CVaR99 allocation with fixed q8](docs/tail-study.md) first checks full
-depth-four/five fields, then compares MSE, sign penalty and tail allocation on
-216 depth-five fields with 100,000 evaluation points per distribution. At
-32 KiB, tail allocation reduces uniform CVaR99 by 10.6%, but near-surface MAE
-rises 20.5% and minimum recovered geometry is unchanged between objectives.
+The grid had 20 samples per axis. Its nearest layers were 0.0526 units above and below the
+ring's centre plane, further away than the tube radius of 0.04. Every stored distance was
+positive. Interpolating between them could never produce an interior. The adaptive methods
+put more samples near the tube. Penalising the wrong sign helped close the gaps.
 
-[Geometry distortion diagnostic](docs/distortion-study.md) isolates the remaining
-0.035 torus and 0.06 sphere-gap failures. Full depth-five f32 barely changes q8
-retention; full depth six recovers both under the frozen criteria. Signed-error
-profiles, measured widths and fitting coverage identify spatial interpolation
-as the main limit, with an additional allocation effect in one gap seed. This
-unequal-byte diagnostic motivates selective deeper q8 candidates.
+| Method at 32 KiB | Volume MAE | Near-surface MAE | Centreline points classified inside |
+|---|---:|---:|---:|
+| Uniform grid | **0.00250** | 0.02933 | 0.0% |
+| Adaptive, squared error | 0.01319 | 0.01676 | 81.5% |
+| Adaptive, squared error + sign penalty | 0.02229 | **0.01264** | **94.5%** |
 
-[Selective depth-six refinement](docs/refinement-study.md) now recovers torus
-radius **0.035 at 32,628 bytes**, versus the depth-five minimum tested radius
-0.060. q8 and MSE stay fixed; 32 parents are chosen from fitting residuals using
-a development-only rule. Both fresh seeds and every larger control pass the
-unchanged recovery criteria. Near-surface MAE improves 19.2%, while uniform MAE
-worsens 7.25%; widths remain too small. The 0.060 sphere gap still fails because
-the MSE allocation retains none of its deeper candidates.
+The table averages [three runs](docs/development/analytic/torus-f0.04/metrics.csv) on one
+[axis-aligned ring](docs/development.md), each with 256 centreline probes. The figure shows
+seed 0. The grid used 32,064 bytes and both adaptive fields used 32,644.
 
-[Allocation coverage and geometric fidelity](docs/fidelity-study.md) completes
-a three-intervention follow-up. A frozen sign-aware allocation with 128 deeper
-candidates and deterministic interior fitting samples recovers the **0.060 sphere
-gap at 32,628 bytes** on fresh seeds, preserving the 0.035 torus and every larger
-control. Torus dimensional error falls to about 19%, but near-surface CVaR99
-worsens 32% for the torus and 50% for the gap. The report includes unsuccessful
-experiments, unchanged recovery criteria and independent saved-output checks.
+## Where should the next byte go?
 
-[Frozen generalization study](docs/generalization-v1/report.md) compares retained
-storage at stricter, joint geometric accuracy gates on 16 frozen instances,
-including four novel analytic families and four imported meshes. The held-out
-rounded box uses **25.0% fewer bytes than the strongest tested q8 comparator**
-and **60.7% fewer than the grid** across five fitting seeds at tested passing
-caps. The capsule has three q8 gains and two ties; all three reference-qualified
-real meshes fail, and Penguin's reference topology remains unresolved. The
-[protocol](docs/generalization-protocol.md) and
-[compact provenance/reproduction guide](docs/generalization-v1/README.md)
-retain censored cases, nonmonotonic failures, independent checks and costs.
+The [octree allocator](src/core/allocation.cpp) can split a cube into eight smaller cubes.
+Greedy allocation picks the available split with the largest drop in fitting loss per byte.
+An exact tree-knapsack solver also considers which deeper splits each choice makes possible.
 
-The [current complete-ray interpretation](docs/generalization-v2-current-interpretation.md)
-preserves those rounded-box and capsule comparisons but identifies fifteen
-previously missed higher-cap transition failures and increases the shell's
-verified crossing. Original v1 evidence remains intact. The separately declared
-[completed v2 compact mesh study](docs/generalization-v2/final/report.md) compares Q24 with
-strong compact controls on four fresh meshes (three reference qualified) under the
-[frozen final protocol](docs/generalization-v2-final-protocol.md). See its
-[full matrix](docs/generalization-v2/final/matrix.csv) and
-[current commands](docs/generalization-v2/commands.md).
+Greedy matched the minimum fitting loss in **all 216 tested combinations** of shape, seed
+and budget in the [fixed-tree study](docs/allocation-study.md). Every split cost the same.
+The chosen splits had the largest gains in the entire tree, even counting splits hidden
+behind unchosen parents. That gave a [second check of optimality][cert] independent of the
+dynamic program. In a [synthetic test](tests/test_allocation.cpp), an initially costly
+split unlocks a better one. Greedy finishes with a loss of 15. The exact solver achieves 9.
 
-[Publication notes](docs/publication-notes.md) explain how the published bundles, path
-normalization and hash manifests relate to the original frozen evidence.
+[cert]: docs/allocation-v1/certificates.csv
 
-## Repository layout
+## What does compression cost at query time?
 
-| Path | Contents |
-|---|---|
-| `src/`, `include/` | C++ library, benchmarks and study executables |
-| `tests/` | C++ unit tests (`test_*.cpp`, via CTest) and Python harness tests (`test_*.py`) |
-| `scripts/` | Python drivers, independent verifiers and report generators, one folder per study; see the [scripts index](scripts/README.md) |
-| `fixtures/` | Tracked synthetic meshes and probe points |
-| `docs/` | Study reports, protocols and frozen published evidence |
+The [packed field](include/sdf/precision.hpp) stores the tree in one contiguous buffer.
+Each four-byte descriptor uses its low two bits to identify a branch or a leaf encoding.
+A branch points to eight consecutive descriptors. A [query](src/core/precision.cpp) follows
+offsets to a leaf, decodes eight distances and interpolates between them.
 
-See [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) for contributor and agent guidance.
-Enable the repository pre-commit hook with `git config core.hooksPath .githooks`.
+An 8-bit leaf takes **20 bytes** including metadata, down from **36 bytes** for float32.
+At a 16 KiB cap, that left room for finer cells and reduced near-surface root mean squared
+error by **31%**. Warm CPU query time rose from **48.86 to 63.25 ns**.
 
-Commit `09ff910` is the frozen publication snapshot: the exact scripts, numbered helper
-iterations and documents that produced and sealed the published evidence. Later commits
-reorganize and reformat the scripts and documents without changing experiments or evidence, so
-hash-bound replays of sealed runs should check out that commit. The docs
-[publication manifest](docs/PUBLICATION-SHA256SUMS.json) describes the Markdown as published
-there.
+How much of that cost came from traversing a deeper tree? The
+[benchmark](docs/precision-study.md) also measured a float32 copy of the 8-bit tree.
+With identical cell boundaries and a larger buffer, it took **54.51 ns** per query.
+The remaining difference includes both decoding and cache effects. These
+[timings](docs/precision-v1/summary.csv) average per-field batch medians over 24 cases
+on one machine.
 
-## Allocation objectives
+## Does optimising the worst 1% protect the shape?
 
-The central problem is constrained resource allocation, with numerical error
-and rare geometry failures as competing objectives.
+The [tail study](docs/tail-study.md) uses CVaR99, the mean of the largest 1% of absolute
+errors. For a fixed threshold, the excess errors add across cells, so the same tree solver
+can minimise their sum. The [C++ implementation](src/core/tail.cpp) sorts errors once per
+cell and uses prefix sums to evaluate each threshold. The solution is exact over the
+tested thresholds on the candidate tree.
 
-- **Allocation:** greedily choose the next octree split by estimated reduction
-  in training loss per additional byte.
-- **Risk:** report mean error, p99 and CVaR99 (mean of the worst 1% absolute errors),
-  and track sign failures which can erase walls or fill gaps.
-- **Experiments:** separate fitting and evaluation samples, pair evaluation
-  seeds across methods, report run variability and stress a shifted query mix.
-- **Trade-offs:** compare accuracy, storage and latency together; count oracle
-  calls and construction time rather than treating preprocessing as free.
+At 32 KiB, switching from squared error to CVaR reduced uniform-query CVaR99 by **10.6%**
+but raised near-surface mean absolute error by **20.5%**. The smallest recoverable features
+stayed the same. Each of the [24 paired cases][pairs] used 100,000 fresh points per
+distribution, with identical points across methods. An [independent Python decoder][verify]
+recomputed the metrics from the packed fields and every saved evaluation point.
 
-The two adaptive policies use the loss
+[pairs]: docs/tail-v1/tail-evaluation-v1-paired.csv
+[verify]: scripts/tail/tail_evidence.py
 
-`L(pred, truth) = ((pred - truth) / domain_scale)^2 + lambda * wrong_sign`.
+<details>
+<summary>What held up on unseen shapes and real meshes?</summary>
 
-`adaptive_mse` sets lambda to zero; `adaptive_risk` defaults to 0.0025. A split
-adds eight nodes. Its priority is the training loss before minus after the split,
-divided by those added bytes. This is a heuristic, not an optimal allocation
-solver or a CVaR minimiser. Negative-gain candidates remain eligible to cross
-refinement plateaus while spending the cap. Training-empty leaves are not split.
+On a held-out rounded box, the adaptive field passed the distance,
+feature, width and topology checks using **25.0% fewer bytes** than the strongest tested
+8-bit baseline across five fitting seeds. All three evaluable real meshes failed the combined
+checks in [the same study](docs/generalization-v1/report.md). A
+[stricter audit](docs/generalization-v2-current-interpretation.md) later overturned 15
+passes at larger budgets. The rounded-box saving held up.
 
-## Implemented scope
+A [follow-up on four new meshes](docs/generalization-v2/final/report.md) kept the triangles
+and quantised their vertex coordinates to 24 bits. On the three meshes with reliable references,
+the median saving was **9.64%** against the best passing compact baseline. The fourth reference
+remained unresolved. This approach requires a closed triangle mesh and costs more per query
+than interpolation.
 
-| Component | Behaviour |
-|---|---|
-| Uniform baseline | Cubic float32 grid with trilinear interpolation |
-| Adaptive representation | Packed octree; eight float32 corners and a child index per node |
-| Mesh reference | CGAL AABB tree with exact predicates/constructions; inside/outside sign |
-| Input validation | Closed, triangulated, nonempty, nondegenerate meshes without self intersections |
-| Analytic controls | Sphere, thin torus, thin box, two separated spheres |
-| Outputs | Configuration, raw CSV, first-seed cross sections, leaf rectangles, completion marker |
-| Analysis | Seed summaries, paired bootstrap intervals, plots and an offline HTML report |
+</details>
 
-Mesh vertices must be normalized into `[-1,1]^3`; queries outside that box fail.
-The CGAL reference computes exact squared distance to the loaded triangles using
-EPECK. Conversion to double and the final square root are rounded. Exact distance
-to a tessellated torus is distance to that mesh, not to an ideal smooth torus.
-Distance acceleration follows the [CGAL AABB-tree documentation](https://doc.cgal.org/latest/AABB_tree/).
+## Run the ring experiment
 
-All query nodes count toward storage, including internal nodes. Both methods use
-the same maximum byte budget, counting the C++ object and its exact-size backing
-array. Grid sizes and octree splits are discrete, so actual bytes can differ;
-`representation_bytes` exposes utilization. This is storage of the representation,
-not process RSS: allocator overhead, the oracle and temporary build structures
-are excluded. Oracle rows have storage zero as a not-measured placeholder.
-Build memory can substantially exceed retained storage.
+Use CMake 3.21+, a C++17 compiler and Boost headers including Multiprecision.
+From the repository root on Linux or macOS with a single-configuration generator, run
 
-Independent leaves can disagree at coarse/fine boundaries. This first version
-does not balance the octree, share corners, guarantee continuity, certify
-topology, or extract a 3D mesh. Probe retention and the cross section are practical
-diagnostics. A mesh without custom probes has no feature-probe rows.
-
-## Build and run
-
-Requires CMake 3.21+, a C++17 compiler, Boost headers (including Multiprecision),
-and CGAL for the mesh reference. The standalone compact field's exact predicates
-require Boost even with `SDF_WITH_CGAL=OFF`; on Ubuntu install `libboost-dev`.
-Use a release
-build for timing. A pinned vcpkg manifest is provided.
-
-```powershell
-# vcpkg root may be anywhere; set it to your checkout.
-$taskVcpkg = "C:\path\to\vcpkg"
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$taskVcpkg/scripts/buildsystems/vcpkg.cmake"
-cmake --build build --config Release --parallel 4
-ctest --test-dir build -C Release --output-on-failure
-.\build\Release\sdf_bench.exe --shape torus --feature 0.04 --out runs\torus-first
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSDF_WITH_CGAL=OFF
+cmake --build build --target sdf_bench --parallel 2
+./build/sdf_bench --shape torus --feature 0.04 --out runs/torus
 ```
 
-For a classic-mode vcpkg checkout, disable manifest mode. GMP's dependency scripts
-require a path without spaces; use a checkout or junction at such a path:
+Read `runs/torus/metrics.csv` or run these commands in a Python virtual environment to
+generate `runs/torus/report.html`.
+
+```sh
+python -m pip install -r requirements-analysis.txt
+python scripts/core/report.py runs/torus
+```
+
+Choose a fresh output directory for each benchmark. You can regenerate plots in place.
+The published runs used MSVC. Other standard libraries can draw different random samples
+from the same seeds.
+
+<details>
+<summary>Run small precision and tail-risk experiments with independent verification</summary>
+
+Using the build and Python environment above, run
+
+```sh
+cmake --build build --target sdf_precision_bench sdf_tail_bench --parallel 2
+python scripts/precision/precision_evidence.py runs/precision-check --run --smoke \
+    --exe build/sdf_precision_bench
+python scripts/tail/tail_run.py runs/tail-check --exe build/sdf_tail_bench \
+    --stage evaluation --grid 9 --smoke
+python scripts/tail/tail_evidence.py runs/tail-check
+```
+
+Inspect `runs/precision-check/report.html` for storage and timings, and
+`runs/tail-check/paired.csv` for changes relative to squared error. These small runs
+exercise the solvers and verifiers. The [scripts index](scripts/README.md) links to the
+full experiments behind the published numbers.
+
+</details>
+
+<details>
+<summary>Windows, mesh inputs and the full development sweep</summary>
+
+For a Visual Studio build with mesh support, use the [vcpkg manifest](vcpkg.json) and
+set the path to your vcpkg checkout.
 
 ```powershell
 $taskVcpkg = "C:/deps/vcpkg"
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$taskVcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_MANIFEST_MODE=OFF
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$taskVcpkg/scripts/buildsystems/vcpkg.cmake"
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
+.\build\Release\sdf_bench.exe --shape torus --feature 0.04 --out runs\torus
 ```
 
-For analytic-only development, use `-DSDF_WITH_CGAL=OFF`. On single-configuration
-generators set `-DCMAKE_BUILD_TYPE=Release`; executables are directly in `build/`.
+For a classic-mode vcpkg checkout with the dependencies installed, add
+`-DVCPKG_MANIFEST_MODE=OFF`. Use a path without spaces for GMP's dependency scripts.
+
+Mesh input requires CGAL 5.6+ and a separate build with `SDF_WITH_CGAL=ON` (the default).
+Supply a closed, triangulated mesh in `[-1,1]³` without degenerate faces or self-intersections.
+The optional probe file contains known points to test. The reference measures distance to
+the triangles, so a tessellated torus and an analytic torus give different answers.
 
 ```powershell
-# Four shapes, three fitting seeds, three byte caps; creates a new directory.
-python scripts\core\sweep.py --exe build\Release\sdf_bench.exe --out runs\development
-
-# Read-only input mesh plus optional known-point x,y,z CSV.
-.\build\Release\sdf_bench.exe --mesh fixtures\thin_box.off --probes fixtures\thin_box_probes.csv --out runs\mesh-first
-
-# Optional plotting environment, independent of the C++ executable.
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements-analysis.txt
-.\.venv\Scripts\python scripts\core\report.py runs\development
+.\build\Release\sdf_bench.exe --mesh fixtures\thin_box.off `
+    --probes fixtures\thin_box_probes.csv --out runs\mesh
+python scripts/core/sweep.py --exe build/Release/sdf_bench.exe --out runs/development
+python scripts/core/report.py runs/development
 ```
 
-Open `runs/development/report.html` for figures and links to raw measurements.
-Benchmark and sweep commands refuse existing output directories. Plotting may be
-repeated to regenerate derived figures and summaries. `scripts/core/make_fixtures.py`
-regenerates the tracked synthetic fixtures. `sdf_bench --help` lists all options.
-The sweep driver also accepts `--mesh`, `--probes` and `--slice-plane` and records
-input/executable hashes, source fingerprints and machine details for mesh runs.
-Torus analytic slices default to the xy plane; other slices default to xz.
+The sweep covers a sphere, a torus, a thin box and two separated spheres at 8, 32 and 128 KiB.
+See `sdf_bench --help` for individual options and [the scripts index](scripts/README.md)
+for the study drivers and verifiers.
 
-## Experiment protocol
+</details>
 
-For each shape and seed, fit on 8,192 reference samples: half uniform, half
-area-uniform surface points plus Gaussian noise with sigma `feature/2`.
-The adaptive methods receive the same fitting pool and exact corner queries.
-Uniform grids query the reference at their vertices. Construction label counts
-therefore differ and are reported; this comparison holds retained storage fixed,
-not preprocessing compute or oracle access.
+<details>
+<summary>Measurement protocol and further experiments</summary>
 
-Each evaluation distribution uses 8,192 new samples. Uniform tests use seed
-10,000 + seed; near-surface tests use 20,000 + seed. A shifted distribution uses
-90% surface queries and four times the original noise, with seed 30,000 + seed.
-This is distribution shift on the same geometry, not unseen-mesh generalization.
-Deterministic interior/exterior probes diagnose specific thin features.
+The [development benchmark](src/apps/benchmark.cpp) fits each adaptive method on the same
+8,192 points, half uniform and half near the surface. It ranks splits by the reduction in
+squared distance error per byte after normalising distances by the domain scale. The
+sign-aware variant adds 0.0025 per incorrect sign. Both can take negative-gain splits.
+The [fixed-tree experiment](docs/allocation-study.md) separately tests exact allocation.
 
-Query timing warms the field, then measures 11 serial CPU batches on the uniform
-evaluation samples. `median_ns_per_query` and `p95_batch_ns_per_query` are batch
-averages; the latter is not individual-query tail latency. A checksum prevents
-discarding results. Oracle timing includes the C++ callable dispatch. Results
-depend on compiler, machine load and cache state. Timing repeats do not provide
-independent machine-level uncertainty estimates.
+Evaluation uses 8,192 fresh points per distribution and seed. Methods share the same queries.
+The shifted sample draws 90% of points near the surface with four times the original noise.
+Paired bootstrap intervals across three seeds describe variation on the same shape.
 
-Distances are in normalized scene units. Signs exclude reference distances within
-2e-9 of the surface; a zero prediction at a nonboundary point is a sign failure.
-p99 uses nearest rank. CVaR99 averages the largest `ceil(0.01*n)` errors. Missing
-interior/exterior classes give undefined recalls; counts accompany scores.
-Bootstrap intervals resample paired seed-level differences. With three seeds,
-interpret them as coarse development variability, not evidence across all meshes.
-Seeded sampling is repeatable within the recorded toolchain. The C++ standard
-library's normal distribution may generate different points on another compiler;
-cross-platform bitwise reproduction is not promised.
+Storage includes the query object and its backing array, including internal nodes.
+Construction time, reference calls and temporary memory are separate costs. The development
+timings cover 11 warm serial CPU batches. The reported p95 is over batch averages.
+Independent cells can disagree at boundaries, so later studies also check surface crossings,
+dimensions and topology.
 
-## Research status and open questions
+- [Precision](docs/precision-study.md) compares 8-bit, 16-bit and float32 distance values.
+- [Distortion](docs/distortion-study.md) separates rounding error from spatial resolution.
+- [Selective refinement](docs/refinement-study.md) tests where deeper cells help.
+- [Fidelity](docs/fidelity-study.md) measures how much a recovered tube or gap shrinks.
+- [Mesh study commands](docs/generalization-v2/commands.md) cover the final comparison.
 
-The development hypotheses above have been carried through frozen, held-out studies: fixed
-settings were chosen on development data only, unseen thicknesses, orientations and meshes were
-evaluated with fresh fitting seeds, and surface topology, signed-ray dimensions and independent
-saved-output verification were added before any comparison was reported. The study sequence is,
-in order: [development](docs/development.md), [allocation](docs/allocation-study.md),
-[precision](docs/precision-study.md), [tail](docs/tail-study.md),
-[distortion](docs/distortion-study.md), [refinement](docs/refinement-study.md),
-[fidelity](docs/fidelity-study.md), [generalization v1](docs/generalization-v1/report.md) and
-the [v2 compact mesh comparison](docs/generalization-v2/final/report.md).
+The analytic shapes share dimensions and a sign convention with
+[neural-geometry](https://github.com/Kxnar/neural-geometry). This project uses classical
+distance fields and compact meshes.
 
-Questions the completed evidence leaves open:
+</details>
 
-- All three reference-qualified real meshes failed the v1 joint gates, and the old-mesh
-  diagnostic found a missed interval even in depth-12 unquantized trilinear interpolation. The
-  v2 compact candidate changes the representation family (explicit quantized triangles with a
-  BVH); it is not an allocation or interpolation improvement.
-- Fish remained reference unresolved in the v2 suite and Penguin in v1, so neither counts as a
-  qualified comparison.
-- Compact queries cost more than interpolation, and batch sizes differ across families, so no
-  cross-family speed ratio is claimed.
-- A neural baseline could join the same accuracy-storage comparison, with tensor storage and
-  CPU/GPU timing reported separately.
+<details>
+<summary>Tests and archival replay</summary>
 
-Any further intervention needs a new declared protocol before fitting held-out data; the
-[current interpretation](docs/generalization-v2-current-interpretation.md) records how earlier
-results stand after the corrected complete-ray assessment.
+With the Python dependencies above and the single-configuration build, run
 
-Evidence records what was actually run; no novelty or universal improvement is
-claimed.
+```sh
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+python -m unittest discover -s tests -p "test_*.py"
+python scripts/allocation/verify_allocation.py docs/allocation-v1/evidence.zip
+```
+
+Use commit `09ff910` for archival replay against the original source hashes. The
+[publication notes](docs/publication-notes.md) explain the manifests and later repository
+reorganisation. See [AGENTS.md](AGENTS.md) for the pre-commit hook and contributor guidance.
+
+</details>

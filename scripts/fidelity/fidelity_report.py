@@ -16,6 +16,7 @@ import script_paths  # noqa: F401
 # isort: split
 from hashing import sha
 from tail_evidence import hashes, rows, write_csv
+from verification import require
 
 matplotlib.use("Agg")
 
@@ -32,7 +33,7 @@ for directory in (
     a.reproduction.with_name(a.reproduction.name + "-verified"),
 ):
     hashes(directory)
-assert not a.out.exists()
+require(not a.out.exists())
 a.out.mkdir(parents=True)
 metrics = rows(a.directory / "metrics.csv")
 costs = rows(a.directory / "construction.csv")
@@ -57,7 +58,7 @@ for shape, features in [("torus", [0.035, 0.06, 0.1]), ("double_sphere", [0.06, 
             )
             for distribution in ("uniform", "near"):
                 rr = [r for r in rs if r["dataset"] == distribution]
-                assert len(rr) == 2
+                require(len(rr) == 2)
                 for metric in ("mae", "cvar99"):
                     ds[distribution + "_" + metric] = np.mean([float(r[metric]) for r in rr])
             probes = [r for r in rs if r["dataset"] == "probes"]
@@ -168,10 +169,10 @@ for folder in ("fields", "samples", "predictions", "meshes"):
         for f in (a.reproduction / folder).rglob("*")
         if f.is_file()
     }
-    assert first == second, folder
+    require(first == second, folder)
     comparisons.append(dict(group=folder, files=len(first), identical=True))
 for name in ("metrics.csv", "allocation.csv", "selection.csv", "surfaces.csv", "policy.json"):
-    assert sha(a.directory / name) == sha(a.reproduction / name), name
+    require(sha(a.directory / name) == sha(a.reproduction / name), name)
     comparisons.append(dict(group=name, files=1, identical=True))
 (a.out / "reproduction.json").write_text(
     json.dumps(

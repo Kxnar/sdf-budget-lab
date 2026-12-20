@@ -16,19 +16,20 @@ from distortion_analysis import SHIFT, decode, intervals, layout, oracle
 from hashing import sha
 from refinement_verify_selection import verify_selection
 from tail_evidence import close, hashes, rows, write_csv
+from verification import require, require_completed
 
 
 def analyze(directory, out):
     if out.exists():
         raise ValueError("Analysis output must be new")
-    assert (directory / "COMPLETE").exists() and (directory / "EXIT_CODE").read_text() == "0"
+    require_completed(directory)
     hashes(directory)
     hashes(directory.with_name(directory.name + "-source"))
     out.mkdir(parents=True)
     config = json.loads((directory / "config.json").read_text())
     metrics = rows(directory / "metrics.csv")
     fields = [r for r in metrics if r["dataset"] == "probes"]
-    assert len(fields) == (4 if config["smoke"] else 20)
+    require(len(fields) == (4 if config["smoke"] else 20))
     summaries, coverage, profiles, widths = [], [], [], []
     sample_cache = {}
     verified = 0
@@ -48,9 +49,9 @@ def analyze(directory, out):
         samples = sample_cache[case]
         data = (directory / "fields" / f"{name}.bin").read_bytes()
         layout(data, method, depth)
-        assert len(data) + config["field_object_bytes"] == int(row["bytes"])
+        require(len(data) + config["field_object_bytes"] == int(row["bytes"]))
         if method in ("mse_q8", "selective_q8"):
-            assert int(row["bytes"]) <= 32768
+            require(int(row["bytes"]) <= 32768)
         for ds in ("fit", "uniform", "near", "probes"):
             sample = samples[ds]
             pred = decode(data, sample[:, :3])
@@ -68,7 +69,7 @@ def analyze(directory, out):
                 and r["method"] == method
                 and r["dataset"] == ds
             )
-            assert len(sample) == int(m["count"])
+            require(len(sample) == int(m["count"]))
             close(errors.mean(), m["mae"], "MAE")
             close(np.sort(errors)[-math.ceil(0.01 * len(errors)) :].mean(), m["cvar99"], "CVaR99")
             for sign, key in ((-1, "inside_recall"), (1, "outside_recall")):
@@ -213,21 +214,21 @@ def analyze(directory, out):
         for seed in [40, 41]
     }
     if not config["smoke"]:
-        assert {(r["shape"], float(r["feature"]), r["seed"]) for r in fields} == expected_cases
-        assert len(surface) == 90
+        require({(r["shape"], float(r["feature"]), r["seed"]) for r in fields} == expected_cases)
+        require(len(surface) == 90)
     for r in surface:
         if r["method"] == "oracle":
             probe_pass = True
         else:
             m = next(m for m in fields if m["case"] == r["case"] and m["method"] == r["method"])
             probe_pass = float(m["inside_recall"]) >= 0.95 and float(m["outside_recall"]) >= 0.95
-        assert bool(int(r["probe_pass"])) == probe_pass
+        require(bool(int(r["probe_pass"])) == probe_pass)
         expected_topology = (1, 0) if r["shape"] == "torus" else (2, 4)
         topology = (int(r["components"]), int(r["euler"])) == expected_topology and all(
             int(r[k]) == 0 for k in ["boundary_edges", "nonmanifold_edges", "nonmanifold_vertices"]
         )
-        assert bool(int(r["topology_pass"])) == topology
-        assert bool(int(r["success"])) == (topology and probe_pass)
+        require(bool(int(r["topology_pass"])) == topology)
+        require(bool(int(r["success"])) == (topology and probe_pass))
     recovery = []
     for shape in ("torus", "double_sphere"):
         features = sorted({float(r["feature"]) for r in fields if r["shape"] == shape})
@@ -245,7 +246,7 @@ def analyze(directory, out):
                         or (r["method"] == method and int(r["depth"]) == depth)
                     )
                 ]
-                assert len(selected) == (4 if config["smoke"] else 8)
+                require(len(selected) == (4 if config["smoke"] else 8))
                 passes[f] = all(int(r["success"]) for r in selected)
             threshold = next(
                 (f for f in features if all(passes[g] for g in features if g >= f)), None

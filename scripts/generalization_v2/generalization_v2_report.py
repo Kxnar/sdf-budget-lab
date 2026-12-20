@@ -14,6 +14,7 @@ from script_paths import ROOT
 from generalization_common import CAPS, METHODS, check_hashes, csv_write, json_write, manifest, rows
 from generalization_v2_run import COMPACT, FIT_SEEDS, validate_freeze
 from hashing import sha
+from verification import require
 
 
 def crossing(matrix, geometry, method, seed):
@@ -81,11 +82,11 @@ def main():
     d = a.directory.resolve()
     f = validate_freeze(d, False)
     verification = json.loads((d / "verification/VERIFIED.json").read_text())
-    assert verification["frozen_sha256"] == sha(d / "FROZEN.json")
+    require(verification["frozen_sha256"] == sha(d / "FROZEN.json"))
     check_hashes(d / "verification", json.loads((d / "verification/SHA256SUMS.json").read_text()))
     from generalization_v2_verify import evaluator_identity
 
-    assert verification["evaluator"] == evaluator_identity()
+    require(verification["evaluator"] == evaluator_identity())
     matrix = rows(d / "verification/matrix.csv")
     out = ROOT / "docs/generalization-v2/final"
     out.mkdir(parents=True, exist_ok=True)
@@ -470,7 +471,7 @@ def main():
         for g in f["geometries"]
         for m in COMPACT
     )
-    assert baseline_queries + compact_subset_queries == verification["baseline_decoded_queries"]
+    require(baseline_queries + compact_subset_queries == verification["baseline_decoded_queries"])
     json_write(
         out / "VERIFICATION-SCOPE-CLARIFICATION.json",
         dict(
@@ -549,7 +550,7 @@ def main():
     ]
     if (d / "REPRODUCED-AMENDED.json").exists():
         reproduction = json.loads((d / "REPRODUCED-AMENDED.json").read_text())
-        assert reproduction["frozen_sha256"] == sha(d / "FROZEN.json")
+        require(reproduction["frozen_sha256"] == sha(d / "FROZEN.json"))
         lines.append(
             f'Frozen-source reproduction completed {reproduction["jobs"]} fresh-process jobs,'
             " including every contributing fitting-seed crossing and adjacent smaller tested cap"
@@ -559,7 +560,7 @@ def main():
     import shutil
 
     shutil.copy2(d / "verification/matrix.csv", out / "matrix.csv")
-    assert sha(out / "matrix.csv") == sha(d / "verification/matrix.csv")
+    require(sha(out / "matrix.csv") == sha(d / "verification/matrix.csv"))
     json_write(out / "SOURCE-SHA256SUMS.json", f["source_sha256"])
     for name in ("FROZEN.json", "FINAL_POLICY.txt", "PREPARATION-DECLARATION.json"):
         shutil.copy2(d / name, out / name)

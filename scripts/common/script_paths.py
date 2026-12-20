@@ -55,6 +55,8 @@ def generalization_driver_sources():
         "src/apps/generalization_driver.cpp",
         "src/apps/generalization_driver.hpp",
         "src/apps/generalization_io.hpp",
+        "src/apps/generalization_rays.cpp",
+        "src/apps/generalization_rays.hpp",
         "src/apps/benchmark_io.hpp",
     )
     return [ROOT / name for name in names if (ROOT / name).is_file()]

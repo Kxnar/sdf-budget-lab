@@ -19,6 +19,7 @@ from script_paths import script_path
 # isort: split
 from hashing import sha
 from tail_evidence import hashes, rows, write_csv
+from verification import require
 
 matplotlib.use("Agg")
 
@@ -52,7 +53,7 @@ def main():
         raise ValueError("Use a new report directory")
     hashes(a.raw)
     verified = json.loads((a.analysis / "VERIFIED.json").read_text())
-    assert verified["raw_manifest_sha256"] == sha(a.raw / "SHA256SUMS.json")
+    require(verified["raw_manifest_sha256"] == sha(a.raw / "SHA256SUMS.json"))
     a.out.mkdir(parents=True)
     metrics, costs = rows(a.raw / "metrics.csv"), rows(a.raw / "construction.csv")
     selection = rows(a.raw / "selection.csv")
@@ -97,7 +98,7 @@ def main():
             and r["method"] in (method, "oracle")
             and r["cells"] in ("64", "96")
         ]
-        assert len(checks) == 4
+        require(len(checks) == 4)
         row = dict(
             case=case,
             shape=m["shape"],
@@ -140,7 +141,7 @@ def main():
                 for r in per_case
                 if r["shape"] == shape and r["feature"] == feature and r["method"] == method
             ]
-            assert len(chosen) == 2
+            require(len(chosen) == 2)
             row = dict(
                 shape=shape,
                 feature=feature,
@@ -311,7 +312,10 @@ def main():
         "distortion_analysis.py",
         "tail_evidence.py",
         "tail_run.py",
+        "study_run.py",
         "hashing.py",
+        "verification.py",
+        "script_paths.py",
     ):
         shutil.copy2(script_path(filename), a.out / filename)
     (a.out / "index.html").write_text(

@@ -25,6 +25,7 @@ from generalization_common import (
 )
 from generalization_v2_rays import packed_segments, signed_intervals, transitions
 from hashing import sha
+from verification import require
 
 
 def ray_gate(query, rays, reference, results):
@@ -120,24 +121,32 @@ def main():
                 reference_roots_sha256=sha(ref / "reference_roots.csv"),
             )
             if (target / "NATIVE_IDENTITY.json").exists():
-                assert (
-                    json.loads((target / "NATIVE_IDENTITY.json").read_text()) == expected_identity
-                ), "Assessment input/evaluator changed; preserve and use a new version"
+                require(
+                    (
+                        json.loads((target / "NATIVE_IDENTITY.json").read_text())
+                        == expected_identity
+                    ),
+                    "Assessment input/evaluator changed; preserve and use a new version",
+                )
             else:
                 json_write(target / "NATIVE_IDENTITY.json", expected_identity)
-            assert (
-                hashkey[1] == json.loads((folder / "SHA256SUMS.json").read_text())[f"{cap}.bin"]
-            ), "V1 field changed"
+            require(
+                (hashkey[1] == json.loads((folder / "SHA256SUMS.json").read_text())[f"{cap}.bin"]),
+                "V1 field changed",
+            )
             prior = ROOT / "runs/generalization-v2/reassessment-initial-interrupted" / target.name
             if not out.exists() and (prior / "native/COMPLETE").exists():
                 provenance = json.loads((prior / "NATIVE_IDENTITY.json").read_text())
-                assert provenance["identity"]["native_sha256"] == identity["native_sha256"] and all(
-                    provenance[k] == expected_identity[k]
-                    for k in ("field_sha256", "rays_sha256", "reference_roots_sha256")
+                require(
+                    provenance["identity"]["native_sha256"] == identity["native_sha256"]
+                    and all(
+                        provenance[k] == expected_identity[k]
+                        for k in ("field_sha256", "rays_sha256", "reference_roots_sha256")
+                    )
                 )
                 shutil.copytree(prior / "native", out)
             if not (out / "COMPLETE").exists():
-                assert not out.exists(), "Incomplete assessment preserved"
+                require(not out.exists(), "Incomplete assessment preserved")
                 subprocess.run(
                     [str(exe), "field", str(folder / f"{cap}.bin"), str(ref), str(out), str(n)],
                     check=True,

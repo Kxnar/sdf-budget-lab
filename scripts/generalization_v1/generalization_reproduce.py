@@ -13,6 +13,7 @@ import script_paths  # noqa: F401
 # isort: split
 from generalization_common import CAPS, METHODS, check_hashes, json_write, reference_dir, rows
 from hashing import sha
+from verification import require
 
 
 def main():
@@ -74,9 +75,10 @@ def main():
             ref = reference_dir(directory, g)
             target.parent.mkdir(exist_ok=True)
             if not (target / "COMPLETE").exists():
-                assert (
-                    not target.exists()
-                ), "Preserve incomplete reproduction and rerun with a fresh target"
+                require(
+                    (not target.exists()),
+                    "Preserve incomplete reproduction and rerun with a fresh target",
+                )
                 command = [
                     str(exe),
                     "fit",
@@ -119,9 +121,10 @@ def main():
                     timing_target = directory / "reproduction-cold-grid" / f"{name}_{c}"
                     timing_target.parent.mkdir(exist_ok=True)
                     if not (timing_target / "COMPLETE").exists():
-                        assert (
-                            not timing_target.exists()
-                        ), "Preserve incomplete cold grid reproduction"
+                        require(
+                            (not timing_target.exists()),
+                            "Preserve incomplete cold grid reproduction",
+                        )
                         with (timing_target.parent / f"{name}_{c}.log").open("w") as log:
                             subprocess.run(
                                 [
@@ -148,12 +151,14 @@ def main():
                     f"{c}_boundary.bin",
                 ]
                 for file in names:
-                    assert sha(original / file) == sha(
-                        target / file
-                    ), f"Reproduction mismatch: {name}/{file}"
-                    assert sha(original / file) == sha(
-                        timing_target / file
-                    ), f"Cold timing reproduction mismatch: {name}/{file}"
+                    require(
+                        sha(original / file) == sha(target / file),
+                        f"Reproduction mismatch: {name}/{file}",
+                    )
+                    require(
+                        sha(original / file) == sha(timing_target / file),
+                        f"Cold timing reproduction mismatch: {name}/{file}",
+                    )
                 reproduced.append(
                     dict(
                         geometry=g["id"],

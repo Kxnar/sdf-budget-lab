@@ -15,6 +15,7 @@ from script_paths import ROOT
 # isort: split
 from generalization_common import CAPS, cache_identity, json_write, manifest, rows
 from hashing import sha
+from verification import require
 
 
 class Counters(ctypes.Structure):
@@ -43,7 +44,7 @@ def main():
     ap.add_argument("out", type=Path)
     a = ap.parse_args()
     out = a.out.resolve()
-    assert not out.exists()
+    require(not out.exists())
     out.mkdir()
     g = json.loads(
         (
@@ -87,7 +88,7 @@ def main():
                 if get(int(process._handle), ctypes.byref(counters), ctypes.sizeof(counters)):
                     peak = max(peak, counters.PeakWorkingSetSize)
                 time.sleep(0.1)
-        assert process.returncode == 0
+        require(process.returncode == 0)
         fields = rows(folder / "fields.csv")
         last = fields[-1]
         result = dict(

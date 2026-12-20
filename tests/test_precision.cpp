@@ -140,6 +140,25 @@ void real_tree() {
     check(PackedField(constant, a).query({1, 1, 1}) == -1, "Domain boundary query");
 }
 
+void malformed_allocations() {
+    PrecisionTree tree([](Vec3) { return 1.; }, {{{0, 0, 0}, 1}}, 1);
+    auto a = PrecisionDP(tree, 512).allocate(512);
+    const auto bytes = a.bytes;
+    for (auto invalid :
+         {std::size_t(0), bytes - 1, bytes + 1, std::numeric_limits<std::size_t>::max()}) {
+        a.bytes = invalid;
+        rejects([&] { PackedField field(tree, a); });
+    }
+    a.bytes = bytes;
+    a.choice[0] = Encoding::branch;
+    rejects([&] { PackedField field(tree, a); });
+    a.bytes = sizeof(PackedField) + 4 + 8 * 20;
+    std::fill(a.choice.begin() + 1, a.choice.end(), Encoding::q8);
+    check(PackedField(tree, a).bytes() == a.bytes, "Exact branch and leaf capacity");
+    tree.spatial.nodes[0].field.first_child = 2;
+    rejects([&] { PackedField field(tree, a); });
+}
+
 void full_fields() {
     const Distance oracle = [](Vec3 p) {
         return std::hypot(std::hypot(p.x, p.y) - .55, p.z) - .035;
@@ -283,6 +302,7 @@ int main() {
         codecs();
         exhaustive();
         real_tree();
+        malformed_allocations();
         full_fields();
         selective_refinement();
         topology();

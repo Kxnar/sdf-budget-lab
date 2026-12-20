@@ -418,40 +418,51 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
     if (a.choice.size() != t.nodes.size()) {
         throw std::invalid_argument("Precision allocation size mismatch");
     }
-    std::vector<unsigned char> bytes(4);
+    // The DP already computed the exact size. Pack directly into the retained buffer.
+    if (t.nodes.empty() || t.nodes.size() != t.spatial.nodes.size() ||
+        a.bytes < sizeof(*this) + 4) {
+        throw std::invalid_argument("Invalid packed field size");
+    }
+    size_ = a.bytes - sizeof(*this);
+    if (size_ >= std::numeric_limits<std::uint32_t>::max() ||
+        1 + (size_ - 1) / 36 > t.nodes.size()) {
+        throw std::invalid_argument("Packed field exceeds tree or offset limits");
+    }
+    data_ = std::make_unique<unsigned char[]>(size_);
+    std::size_t next = 4; // Root descriptor.
     auto reserve = [&](std::size_t n) {
-        const auto pos = bytes.size();
-        if (pos + n >= std::numeric_limits<std::uint32_t>::max()) {
-            throw std::invalid_argument("Packed offset overflow");
+        if (n > size_ - next) {
+            throw std::invalid_argument("Allocation byte accounting mismatch");
         }
-        bytes.resize(pos + n);
+        const auto pos = next;
+        next += n;
         return static_cast<std::uint32_t>(pos);
     };
     std::function<void(std::size_t, std::size_t)> pack = [&](std::size_t v, std::size_t dst) {
         const auto e = a.choice[v];
         if (e == Encoding::branch) {
             const auto first = t.spatial.nodes[v].field.first_child;
-            if (!first) {
-                throw std::invalid_argument("Split terminal node");
+            if (first <= v || first > t.nodes.size() || t.nodes.size() - first < 8) {
+                throw std::invalid_argument("Invalid child range");
             }
             const auto pos = reserve(32);
-            write(bytes.data() + dst, pos);
+            write(data_.get() + dst, pos);
             for (unsigned c = 0; c < 8; ++c) {
                 pack(first + c, pos + 4 * c);
             }
         } else {
-            payload(e);
+            const auto length = payload(e);
             const auto& corners = t.nodes[v].corners[unsigned(e) - 1];
-            const auto pos = reserve(corners.payload_bytes());
-            write(bytes.data() + dst, pos | unsigned(e));
-            std::memcpy(bytes.data() + pos, corners.data.data(), corners.payload_bytes());
+            if (corners.encoding != e) {
+                throw std::invalid_argument("Leaf encoding mismatch");
+            }
+            const auto pos = reserve(length);
+            write(data_.get() + dst, pos | unsigned(e));
+            std::memcpy(data_.get() + pos, corners.data.data(), length);
         }
     };
     pack(0, 0);
-    size_ = bytes.size();
-    data_ = std::make_unique<unsigned char[]>(size_);
-    std::copy(bytes.begin(), bytes.end(), data_.get());
-    if (this->bytes() != a.bytes) {
+    if (next != size_) {
         throw std::invalid_argument("Allocation byte accounting mismatch");
     }
 }
@@ -513,9 +524,7 @@ double PackedField::query(Vec3 p) const {
         if (e != Encoding::branch) {
             return interpolate(decode(data_.get() + offset, e), b, p);
         }
-        const auto c = b.octant(p);
-        v = offset + 4 * c;
-        b = b.child(c);
+        v = offset + 4 * b.descend(p);
     }
 }
 } // namespace sdf

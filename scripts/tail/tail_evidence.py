@@ -23,6 +23,7 @@ from script_paths import script_path
 
 # isort: split
 from hashing import sha
+from verification import require, require_completed
 
 
 def rows(path):
@@ -40,7 +41,7 @@ def write_csv(path, values):
 def hashes(directory):
     manifest = json.loads((directory / "SHA256SUMS.json").read_text())
     for name, digest in manifest.items():
-        assert sha(directory / name.replace("\\", "/")) == digest, name
+        require(sha(directory / name.replace("\\", "/")) == digest, name)
 
 
 def decode(data, points):
@@ -62,9 +63,9 @@ def decode(data, points):
         node[active] = (descriptors[active] & ~np.uint32(3)).astype(np.int64) + 4 * octant
         lo[active] = np.where(side, mid, lo[active])
         hi[active] = np.where(side, hi[active], mid)
-    assert not active.any(), "Unexpected depth/cycle"
+    require(not active.any(), "Unexpected depth/cycle")
     descriptors = words[node // 4]
-    assert np.all((descriptors & 3) == 3), "Non-q8 leaf"
+    require(np.all((descriptors & 3) == 3), "Non-q8 leaf")
     offset = (descriptors & ~np.uint32(3)).astype(np.int64)
     base, scale = floats[offset // 4].astype(float), floats[offset // 4 + 1].astype(float)
     t = (points - lo) / (hi - lo)
@@ -83,9 +84,9 @@ def layout(data, row):
     branches = leaves = 0
 
     def claim(offset, size):
-        assert offset % 4 == 0 and 0 <= offset <= len(data) - size
+        require(offset % 4 == 0 and 0 <= offset <= len(data) - size)
         region = set(range(offset, offset + size, 4))
-        assert not used.intersection(region)
+        require(not used.intersection(region))
         used.update(region)
 
     def visit(node):
@@ -94,7 +95,7 @@ def layout(data, row):
         (d,) = struct.unpack_from("<I", data, node)
         e, offset = d & 3, d & ~3
         if e:
-            assert e == 3
+            require(e == 3)
             claim(offset, 16)
             leaves += 1
         else:
@@ -103,27 +104,25 @@ def layout(data, row):
                 visit(offset + 4 * c)
 
     visit(0)
-    assert len(used) * 4 == len(data)
-    assert branches == int(row["branches"]) and leaves == int(row["q8_leaves"])
+    require(len(used) * 4 == len(data))
+    require(branches == int(row["branches"]) and leaves == int(row["q8_leaves"]))
 
 
 def close(actual, expected, name):
-    assert math.isclose(actual, float(expected), rel_tol=2e-9, abs_tol=2e-10), (
-        name,
-        actual,
-        expected,
+    require(
+        math.isclose(actual, float(expected), rel_tol=2e-9, abs_tol=2e-10),
+        (name, actual, expected),
     )
 
 
 def verify(directory):
-    assert (directory / "COMPLETE").exists()
-    assert (directory / "EXIT_CODE").read_text() == "0"
+    require_completed(directory)
     hashes(directory)
     hashes(directory.with_name(directory.name + "-source"))
     config = json.loads((directory / "config.json").read_text())
     if config["stage"] == "development":
         data = rows(directory / "development.csv")
-        assert len(data) == (18 if config["smoke"] else 54)
+        require(len(data) == (18 if config["smoke"] else 54))
         reference = {
             (r["case"], r["budget"]): float(r["objective"]) for r in data if r["grid"] == "33"
         }
@@ -151,10 +150,11 @@ def verify(directory):
         if config["stage"] == "resolution"
         else (9 if config["smoke"] else 216)
     )
-    assert len(data) == nfields * 3
-    assert len(
-        {(r["case"], r["depth"], r["budget"], r["method"], r["dataset"]) for r in data}
-    ) == len(data)
+    require(len(data) == nfields * 3)
+    require(
+        len({(r["case"], r["depth"], r["budget"], r["method"], r["dataset"]) for r in data})
+        == len(data)
+    )
     samples = {}
     buffers = {}
     fit_errors = {}
@@ -174,7 +174,7 @@ def verify(directory):
             raw = (directory / "fields" / f"{name}.bin").read_bytes()
             buffers[name] = raw
             layout(raw, r)
-            assert len(raw) + config["field_object_bytes"] == int(r["bytes"]) <= int(r["budget"])
+            require(len(raw) + config["field_object_bytes"] == int(r["bytes"]) <= int(r["budget"]))
             fit = samples[case]["fit"]
             pred = decode(raw, fit[:, :3])
             errors = np.abs(pred - fit[:, 3])
@@ -208,9 +208,9 @@ def verify(directory):
                     "selected additive loss",
                 )
         sample = samples[case][dataset]
-        assert len(sample) == int(r["count"])
+        require(len(sample) == int(r["count"]))
         if dataset != "probes":
-            assert len(sample) == config["test"] and (config["smoke"] or len(sample) >= 100000)
+            require(len(sample) == config["test"] and (config["smoke"] or len(sample) >= 100000))
         prediction = decode(buffers[name], sample[:, :3])
         errors = np.sort(np.abs(prediction - sample[:, 3]))
         for key, value in dict(
@@ -247,7 +247,7 @@ def verify(directory):
                 set([upper * i / (config["grid"] - 1) for i in range(config["grid"])] + [p99])
             )
             actual = [r for r in trace if r["case"] == case and r["budget"] == budget]
-            assert len(actual) == len(expected)
+            require(len(actual) == len(expected))
             for a, e in zip(actual, expected):
                 close(e, a["threshold"], "frozen grid")
                 close(
@@ -261,13 +261,13 @@ def verify(directory):
                 tail["fit_objective"],
                 "finite search minimum",
             )
-            assert (
-                float(tail["fit_cvar99"]) <= float(tail["fit_objective"]) + 1e-10 <= upper + 2e-10
+            require(
+                (float(tail["fit_cvar99"]) <= float(tail["fit_objective"]) + 1e-10 <= upper + 2e-10)
             )
     surfaces = rows(directory / "surfaces.csv")
     cases = len({r["case"] for r in data})
-    assert len(surfaces) == (nfields + cases) * (2 if config["smoke"] else 3)
-    assert len(rows(directory / "construction.csv")) == nfields
+    require(len(surfaces) == (nfields + cases) * (2 if config["smoke"] else 3))
+    require(len(rows(directory / "construction.csv")) == nfields)
     (directory / "VERIFIED.json").write_text(
         json.dumps(
             dict(
@@ -438,7 +438,14 @@ def publish(directories, destination):
                     files={f.relative_to(directory.parent).as_posix(): sha(f) for f in group},
                 )
             )
-    for name in ("tail_evidence.py", "tail_run.py", "hashing.py"):
+    for name in (
+        "tail_evidence.py",
+        "tail_run.py",
+        "study_run.py",
+        "hashing.py",
+        "verification.py",
+        "script_paths.py",
+    ):
         shutil.copy2(script_path(name), destination / name)
     (destination / "ARCHIVES.json").write_text(json.dumps(archives, indent=2))
     verify_archives(destination)
@@ -449,12 +456,12 @@ def verify_archives(directory):
         hashes(directory)
     for archive in json.loads((directory / "ARCHIVES.json").read_text()):
         path = directory / archive["file"]
-        assert sha(path) == archive["sha256"]
+        require(sha(path) == archive["sha256"])
         with zipfile.ZipFile(path) as z:
-            assert set(z.namelist()) == set(archive["files"])
+            require(set(z.namelist()) == set(archive["files"]))
             for name, digest in archive["files"].items():
                 with z.open(name) as f:
-                    assert hashlib.file_digest(f, "sha256").hexdigest() == digest, name
+                    require(hashlib.file_digest(f, "sha256").hexdigest() == digest, name)
     print("All archive/member hashes verified", flush=True)
 
 
