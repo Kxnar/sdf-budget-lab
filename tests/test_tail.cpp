@@ -67,6 +67,61 @@ double direct(const PackedField& f, const Samples& fit, Q8Objective objective, d
     return result;
 }
 
+double mixed_score(const PackedField& field, const Samples& fit, MixedWeights w, double t) {
+    double total = 0;
+    for (const auto& s : fit) {
+        const double pred = field.query(s.point);
+        const double e = std::abs(pred - s.distance);
+        const bool wrong = std::abs(s.distance) > 2e-9 && pred * s.distance <= 0;
+        total += w.mean * e / .01 + w.tail * (t + 100 * std::max(0., e - t)) / .03 +
+                 w.sign * wrong / .10;
+    }
+    return total / fit.size();
+}
+
+void mixed_exhaustive() {
+    auto oracle = analytic_oracle("torus", .06);
+    const auto fit = sample_queries(*oracle, 300, 37, .5, .03);
+    PrecisionTree tree([&](Vec3 p) { return oracle->distance(p); }, fit, 2);
+    Q8Losses losses(tree, fit);
+    for (MixedWeights w : {MixedWeights{.2, .5, .3}, MixedWeights{1, 0, 0}, MixedWeights{0, 0, 1},
+                           MixedWeights{0, 1, 0}}) {
+        const auto result = allocate_mixed(tree, losses, 800, w, {.4, 0, .15, .15});
+        check(result.search.size() == 3, "Mixed thresholds not deduplicated");
+        double best = std::numeric_limits<double>::infinity();
+        for (const auto& step : result.search) {
+            double minimum = std::numeric_limits<double>::infinity();
+            for (int mask = -1; mask < 256; ++mask) {
+                const auto a = pruning(tree, mask);
+                if (a.bytes <= 800) {
+                    minimum = std::min(minimum,
+                                       mixed_score(PackedField(tree, a), fit, w, step.threshold));
+                }
+            }
+            check(std::abs(step.objective - minimum) < 1e-10,
+                  "Mixed DP disagrees with enumeration");
+            best = std::min(best, minimum);
+        }
+        check(std::abs(best - result.winner.objective) < 1e-10 &&
+                  std::abs(best - mixed_score(PackedField(tree, result.allocation), fit, w,
+                                              result.winner.threshold)) < 1e-10,
+              "Wrong mixed winner");
+    }
+    const MixedWeights mean{1, 0, 0};
+    rejects([&] { allocate_mixed(tree, losses, 800, mean, {}); });
+    rejects([&] { allocate_mixed(tree, losses, 800, mean, {-1}); });
+    rejects([&] {
+        allocate_mixed(tree, losses, 800, mean, {std::numeric_limits<double>::quiet_NaN()});
+    });
+    rejects([&] { allocate_mixed(tree, losses, 800, {1, -1, 1}, {0}); });
+    rejects([&] { allocate_mixed(tree, losses, 800, {0, 0, 0}, {0}); });
+    rejects([&] {
+        allocate_mixed(tree, losses, 800, {0, 0, std::numeric_limits<double>::infinity()}, {0});
+    });
+    const auto tie = allocate_mixed(tree, losses, sizeof(PackedField) + 20, mean, {.2, 0});
+    check(tie.winner.threshold == 0, "Threshold tie");
+}
+
 void exhaustive() {
     auto oracle = analytic_oracle("torus", .06);
     const auto fit = sample_queries(*oracle, 300, 19, .5, .03);
@@ -134,6 +189,7 @@ void exhaustive() {
 int main() {
     try {
         exhaustive();
+        mixed_exhaustive();
         std::cout << checks << " tail checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

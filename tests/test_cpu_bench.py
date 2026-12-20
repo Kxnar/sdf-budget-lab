@@ -1,0 +1,107 @@
+"""CPU benchmark invariants, with no wall-clock performance expectations."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "common"))
+from script_paths import ROOT
+
+# isort: split
+from cpu_bench import METHODS, schedule, summary, validate_config
+from hashing import sha
+
+
+def observations():
+    # Equal marginal medians, but paired changes are +100, +100, +100 and -87.5%.
+    return [
+        dict(
+            round=index,
+            side=side,
+            method=method,
+            budget=1024,
+            bytes=900,
+            checksum=-1,
+            mae=0.01,
+            predictions_sha256="a" * 64,
+            build_ms=1 if side == "baseline" else 0.5,
+            query_ns=2**index if side == "baseline" else 2 ** ((index + 1) % 4),
+        )
+        for index, side, methods in schedule(4, True)
+        for method in methods
+    ]
+
+
+class CpuBench(unittest.TestCase):
+    def test_balanced_order(self):
+        runs = list(schedule(4, True))
+        self.assertEqual([side[0] for _, side, _ in runs], list("bccbbccb"))
+        self.assertEqual(
+            [order for _, _, order in runs[::2]], [order for _, _, order in runs[1::2]]
+        )
+        for position in range(len(METHODS)):
+            self.assertCountEqual([order[position] for _, _, order in schedule(4, False)], METHODS)
+
+    def test_ratios_are_paired_before_aggregation(self):
+        text = summary(observations(), 4, 1024, True)
+        self.assertEqual(text.count("100.000 [53.125, 100.000]"), 4)
+        self.assertEqual(text.count("-50.000 [-50.000, -50.000]"), 4)
+
+    def test_invalid_configuration(self):
+        for rounds, budget in [(0, 1024), (6, 1024), (4, 511), (4, 131073)]:
+            with self.subTest(rounds=rounds, budget=budget), self.assertRaises(AssertionError):
+                validate_config(rounds, budget)
+
+    def test_bad_or_unpaired_observations(self):
+        for field, value in [
+            ("round", 1),
+            ("side", "baseline"),
+            ("method", "adaptive"),
+            ("budget", 2048),
+            ("bytes", 1025),
+            ("bytes", 899),
+            ("checksum", 1),
+            ("mae", float("nan")),
+            ("predictions_sha256", "b" * 64),
+            ("build_ms", 0),
+            ("query_ns", float("inf")),
+        ]:
+            rows = observations()
+            rows[4][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(AssertionError):
+                summary(rows, 4, 1024, True)
+        rows = observations()
+        for broken in (rows[:-1], rows + rows[:1]):
+            with self.assertRaises(ValueError):
+                summary(broken, 4, 1024, True)
+
+    @unittest.skipUnless(
+        os.environ.get("SDF_CPU_BENCH_EXE"), "Set SDF_CPU_BENCH_EXE for native runs"
+    )
+    def test_native_pair_and_report(self):
+        exe = Path(os.environ["SDF_CPU_BENCH_EXE"]).resolve()
+        driver = [sys.executable, "-O", ROOT / "scripts/cpu/cpu_bench.py"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "pair"
+            command = [*driver, "run", folder, "--exe", exe, "--baseline", exe, "--rounds", "4"]
+            run = subprocess.run(command, capture_output=True, check=True)
+            self.assertIn(b"Identical binaries", run.stderr)
+            manifest = json.loads((folder / "manifest.json").read_text())
+            self.assertEqual(manifest["binaries"]["candidate"]["sha256"], sha(exe))
+            raw = folder / "observations.jsonl"
+            self.assertEqual(len(raw.read_bytes().splitlines()), 32)
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            report = [*driver, "report", folder]
+            result = folder / "summary.txt"
+            result.unlink()
+            self.assertEqual(subprocess.check_output(report), run.stdout)
+            self.assertIn("paired %", result.read_text(encoding="utf-8"))
+            for path in (raw, folder / "inputs/queries.bin"):
+                original = path.read_bytes()
+                path.write_bytes(original[:-1])
+                self.assertNotEqual(subprocess.run(report, capture_output=True).returncode, 0)
+                path.write_bytes(original)

@@ -57,6 +57,11 @@ Q8Losses::Q8Losses(const PrecisionTree& t, const Samples& fit)
     }
 }
 
+double Q8Losses::Node::excess(double threshold) const {
+    const auto k = std::upper_bound(errors.begin(), errors.end(), threshold) - errors.begin();
+    return std::max(0., prefix.back() - prefix[k] - threshold * (errors.size() - k));
+}
+
 void Q8Losses::apply(PrecisionTree& t, Q8Objective objective, double parameter) const {
     if (t.nodes.size() != nodes_.size() || !std::isfinite(parameter) || parameter < 0) {
         throw std::invalid_argument("Invalid loss parameter/tree");
@@ -67,9 +72,7 @@ void Q8Losses::apply(PrecisionTree& t, Q8Objective objective, double parameter) 
         if (objective == Q8Objective::sign) {
             loss += parameter * n.wrong;
         } else if (objective == Q8Objective::excess) {
-            const auto k =
-                std::upper_bound(n.errors.begin(), n.errors.end(), parameter) - n.errors.begin();
-            loss = std::max(0., n.prefix.back() - n.prefix[k] - parameter * (n.errors.size() - k));
+            loss = n.excess(parameter);
         } else if (objective != Q8Objective::mse) {
             throw std::invalid_argument("Unknown q8 objective");
         }
@@ -143,6 +146,46 @@ TailAllocation allocate_cvar99(PrecisionTree& tree, const Q8Losses& losses, std:
     result.fit_cvar99 = losses.cvar99(tree, result.allocation);
     // Leave the tree consistent with the returned additive allocation loss.
     losses.apply(tree, Q8Objective::excess, result.threshold);
+    return result;
+}
+
+void Q8Losses::apply_mixed(PrecisionTree& tree, MixedWeights w, double threshold) const {
+    if (tree.nodes.size() != nodes_.size() || !std::isfinite(threshold) || threshold < 0 ||
+        w.mean < 0 || w.tail < 0 || w.sign < 0 ||
+        !(std::abs(w.mean + w.tail + w.sign - 1) <= 1e-12)) {
+        throw std::invalid_argument("Invalid mixed objective");
+    }
+    for (std::size_t v = 0; v < nodes_.size(); ++v) {
+        const auto& n = nodes_[v];
+        tree.nodes[v].loss[2] = w.mean * n.prefix.back() / .01 +
+                                w.tail * 100 * n.excess(threshold) / .03 + w.sign * n.wrong / .10;
+    }
+}
+
+MixedAllocation allocate_mixed(PrecisionTree& tree, const Q8Losses& losses, std::size_t budget,
+                               MixedWeights w, std::vector<double> thresholds) {
+    if (thresholds.empty() || std::any_of(thresholds.begin(), thresholds.end(),
+                                          [](double t) { return !std::isfinite(t) || t < 0; })) {
+        throw std::invalid_argument("Invalid mixed threshold grid");
+    }
+    std::sort(thresholds.begin(), thresholds.end());
+    thresholds.erase(std::unique(thresholds.begin(), thresholds.end()), thresholds.end());
+    MixedAllocation result;
+    for (double t : thresholds) {
+        losses.apply_mixed(tree, w, t);
+        auto a = PrecisionDP(tree, budget, Encoding::q8).allocate(budget);
+        const double score = a.loss / losses.count() + w.tail * t / .03;
+        if (!std::isfinite(score)) {
+            throw std::invalid_argument("Mixed objective overflow");
+        }
+        result.search.push_back({t, score, a.bytes});
+        if (result.search.size() == 1 || score < result.winner.objective ||
+            (score == result.winner.objective && a.bytes < result.winner.bytes)) {
+            result.winner = result.search.back();
+            result.allocation = std::move(a);
+        }
+    }
+    losses.apply_mixed(tree, w, result.winner.threshold);
     return result;
 }
 } // namespace sdf

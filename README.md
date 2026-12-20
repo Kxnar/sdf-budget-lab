@@ -2,6 +2,9 @@
 
 How should you spend 32 KiB to preserve a thin 3D shape?
 
+Open the [interactive demo](docs/demo/index.html) locally to compare the ring and a narrow
+gap at four budgets. [Regenerate the fields](docs/demo/README.md).
+
 A C++17 solver decides where to add detail and how many bits to spend per sample.
 Python experiments measure average error, tail risk and CPU query time.
 
@@ -75,6 +78,18 @@ stayed the same. Each of the [24 paired cases][pairs] used 100,000 fresh points 
 distribution, with identical points across methods. An [independent Python decoder][verify]
 recomputed the metrics from the packed fields and every saved evaluation point.
 
+A [mixed loss](docs/pareto-study.md) cut near-surface MAE by **17.7%** versus pure tail
+allocation on fresh samples. CVaR99 rose **1.9%**. None of the eight policies passed
+both sign checks on the smaller features.
+
+When the [query mix was uncertain](docs/robust-study.md), minimising worst-case regret
+cut the cost of guessing wrong by **16.6%**. Near-surface MAE rose **7.1%**, missing
+the 5% limit.
+
+For uniform queries, [512 stratified labels](docs/variance-study.md) gave **24.9%**
+lower MAE estimator variance and **21.1%** lower field selection regret than 1,000
+ordinary Monte Carlo labels across six fixed menus.
+
 [pairs]: docs/tail-v1/tail-evaluation-v1-paired.csv
 [verify]: scripts/tail/tail_evidence.py
 
@@ -116,8 +131,23 @@ python scripts/core/report.py runs/torus
 ```
 
 Choose a fresh output directory for each benchmark. You can regenerate plots in place.
-The published runs used MSVC. Other standard libraries can draw different random samples
-from the same seeds.
+The original ring experiment used MSVC. The offline demo used GCC. Different standard
+libraries can draw different random samples from the same seeds.
+
+<details>
+<summary>Compare CPU performance across builds</summary>
+
+With the same build prerequisites and Python 3.10+, run
+
+```sh
+python scripts/cpu/cpu_bench.py run runs/cpu
+```
+
+This builds a Release worker and reports construction time and warm batch averages for
+four fields under a 16 KiB cap. The [CPU benchmark guide](docs/cpu-benchmark.md) shows how
+to compare two binaries on identical inputs and check the results.
+
+</details>
 
 <details>
 <summary>Run small precision and tail-risk experiments with independent verification</summary>

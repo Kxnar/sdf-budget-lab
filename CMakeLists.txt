@@ -20,6 +20,7 @@ add_library(sdf_core
   src/core/metrics.cpp
   src/core/oracle.cpp
   src/core/precision.cpp
+  src/core/robust.cpp
   src/core/surface.cpp
   src/core/tail.cpp
 )
@@ -61,9 +62,17 @@ function(sdf_benchmark target source)
 endfunction()
 
 sdf_benchmark(sdf_bench benchmark.cpp)
+sdf_executable(sdf_demo_export src/apps/demo_export.cpp sdf_core)
+sdf_benchmark(sdf_cpu_bench cpu_benchmark.cpp)
+target_compile_definitions(sdf_cpu_bench PRIVATE
+  SDF_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+  SDF_CGAL=$<BOOL:${SDF_WITH_CGAL}>)
 sdf_benchmark(sdf_allocation_bench allocation_benchmark.cpp)
 sdf_benchmark(sdf_precision_bench precision_benchmark.cpp)
 sdf_benchmark(sdf_tail_bench tail_benchmark.cpp)
+sdf_benchmark(sdf_pareto_bench pareto_benchmark.cpp)
+sdf_benchmark(sdf_robust_bench robust_benchmark.cpp)
+sdf_benchmark(sdf_variance_bench variance_benchmark.cpp)
 sdf_benchmark(sdf_distortion_bench distortion_benchmark.cpp)
 sdf_benchmark(sdf_refinement_bench refinement_benchmark.cpp)
 sdf_benchmark(sdf_fidelity_bench fidelity_benchmark.cpp)
@@ -95,6 +104,7 @@ if(BUILD_TESTING)
   sdf_test(sdf_allocation_tests test_allocation.cpp sdf_core sdf_allocation_correctness)
   sdf_test(sdf_precision_tests test_precision.cpp sdf_core sdf_precision_correctness)
   sdf_test(sdf_tail_tests test_tail.cpp sdf_core sdf_tail_correctness)
+  sdf_test(sdf_robust_tests test_robust.cpp sdf_core sdf_robust_correctness)
   sdf_test(sdf_generalization_tests test_generalization.cpp sdf_core sdf_generalization_correctness)
   sdf_test(sdf_ray_tests test_ray.cpp sdf_core sdf_segmented_ray_correctness)
   sdf_test(sdf_compact_tests test_compact.cpp sdf_compact sdf_compact_mesh_correctness)

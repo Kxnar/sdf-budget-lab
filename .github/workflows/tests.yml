@@ -40,9 +40,13 @@ jobs:
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
         env:
           SDF_COMPACT_TESTS_EXE: ${{ github.workspace }}/build/sdf_compact_tests
+          SDF_CPU_BENCH_EXE: ${{ github.workspace }}/build/sdf_cpu_bench
           SDF_GENERALIZATION_BENCH_EXE: ${{ github.workspace }}/build/sdf_generalization_bench
       - run: python3 scripts/tail/tail_run.py runs/tail-smoke --exe build/sdf_tail_bench --stage evaluation --grid 9 --smoke
       - run: python3 -O scripts/tail/tail_evidence.py runs/tail-smoke
+      - run: python3 -O scripts/pareto/pareto_study.py runs/pareto-smoke --exe build/sdf_pareto_bench --smoke
+      - run: python3 -O scripts/robust/robust_study.py runs/robust-smoke --exe build/sdf_robust_bench --smoke
+      - run: python3 -O scripts/variance/variance_study.py runs/variance-smoke --exe build/sdf_variance_bench --smoke
   mesh:
     runs-on: ubuntu-latest
     steps:

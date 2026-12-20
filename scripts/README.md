@@ -31,6 +31,27 @@ provides `ROOT`, `script_path(name)` and `source_file(path)`. Nothing needs inst
 | [`study_run.py`](common/study_run.py) | Source snapshots, exit codes and manifests for tail, distortion, refinement and fidelity runs |
 | [`generalization_common.py`](common/generalization_common.py) | Generalization protocol utilities: methods, caps, exact SDFs, decoders, manifests |
 
+### Local CPU timings: `cpu/` ([guide](../docs/cpu-benchmark.md))
+
+[`cpu_bench.py`](cpu/cpu_bench.py) measures one build or an alternating pair and validates
+saved observations before reporting construction and query times.
+
+### Mixed allocation: `pareto/` ([report](../docs/pareto-study.md))
+
+[`pareto_study.py`](pareto/pareto_study.py) runs and verifies the fixed-cap experiment.
+[`pareto_plot.py`](pareto/pareto_plot.py) plots the four objectives from the verified summary.
+
+### Uncertain query mixtures: `robust/` ([report](../docs/robust-study.md))
+
+[`robust_study.py`](robust/robust_study.py) verifies nine q8 fits per case, recomputes
+validation decisions and compares held-out regret, tail errors and sign recall.
+
+### Sampling variance and selection: `variance/` ([report](../docs/variance-study.md))
+
+[`variance_study.py`](variance/variance_study.py) runs and verifies matched validation trials.
+[`variance_plot.py`](variance/variance_plot.py) plots variance and regret by label budget.
+[`variance_diagnostics.py`](variance/variance_diagnostics.py) checks field differences and reflections.
+
 ### First development sweep: `core/` ([report](../docs/development.md))
 
 | Script | Purpose |

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>SDF Budget Lab · Field explorer</title>
+        <link rel="stylesheet" href="style.css" />
+        <script defer src="fields.js"></script>
+        <script defer src="explorer.js"></script>
+    </head>
+    <body>
+        <header>
+            <div class="brand">
+                <svg width="38" height="36" viewBox="0 0 38 36" aria-hidden="true">
+                    <g fill="none" stroke="currentColor" stroke-width="2.5">
+                        <ellipse cx="19" cy="11" rx="16" ry="8" />
+                        <ellipse cx="19" cy="18" rx="16" ry="8" />
+                        <ellipse cx="19" cy="25" rx="16" ry="8" />
+                    </g>
+                </svg>
+                SDF Budget Lab
+            </div>
+            <span class="source">Precomputed C++ fields · Seed 0</span>
+            <a href="#notes">How it works ↓</a>
+        </header>
+        <main>
+            <noscript>Enable JavaScript to compare the precomputed fields.</noscript>
+            <h1>Can <span id="cap"></span> preserve <span id="feature"></span>?</h1>
+            <p id="story"></p>
+            <span class="mobile-source">Precomputed C++ fields · Seed 0</span>
+            <div class="controls">
+                <fieldset>
+                    <legend>Shape</legend>
+                    <div class="switch">
+                        <label
+                            ><input type="radio" name="shape" value="torus" checked />
+                            <span
+                                ><svg width="20" height="20" aria-hidden="true">
+                                    <circle cx="10" cy="10" r="6.5" stroke-width="3" /></svg
+                                >Thin ring</span
+                            >
+                        </label>
+                        <label
+                            ><input type="radio" name="shape" value="double_sphere" />
+                            <span
+                                ><svg width="23" height="20" aria-hidden="true">
+                                    <circle cx="6" cy="10" r="4.5" />
+                                    <circle cx="17" cy="10" r="4.5" /></svg
+                                >Twin spheres</span
+                            >
+                        </label>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Storage budget <span>(KiB)</span></legend>
+                    <div class="switch">
+                        <label
+                            ><input type="radio" name="budget" value="8192" /><span>8</span></label
+                        >
+                        <label
+                            ><input type="radio" name="budget" value="16384" /><span
+                                >16</span
+                            ></label
+                        >
+                        <label
+                            ><input type="radio" name="budget" value="32768" checked /><span
+                                >32</span
+                            ></label
+                        >
+                        <label
+                            ><input type="radio" name="budget" value="65536" /><span
+                                >64</span
+                            ></label
+                        >
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Slice view</legend>
+                    <div class="switch">
+                        <label
+                            ><input type="radio" name="view" value="sign" checked /><span
+                                >Inside / outside</span
+                            ></label
+                        >
+                        <label
+                            ><input type="radio" name="view" value="error" /><span
+                                >Absolute error</span
+                            ></label
+                        >
+                    </div>
+                </fieldset>
+                <button id="reset" type="button"><span aria-hidden="true">↺</span> Reset</button>
+            </div>
+            <div class="workspace">
+                <section class="stage" aria-label="Cross-sections">
+                    <div
+                        class="pair"
+                        role="group"
+                        tabindex="0"
+                        aria-label="Inspect both slices with the arrow keys"
+                        aria-describedby="hint"
+                    >
+                        <div class="plot">
+                            <h2>Ground truth <small>z = 0</small></h2>
+                            <div class="plane">
+                                <canvas id="truth" width="800" height="800"></canvas>
+                                <span class="marker"></span>
+                            </div>
+                        </div>
+                        <div class="plot">
+                            <h2><span id="field-name"></span> <small id="detail"></small></h2>
+                            <div class="plane">
+                                <canvas id="estimate" width="800" height="800"></canvas>
+                                <span class="marker"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="key">
+                        <div id="sign-key">
+                            <span><i class="inside"></i>Inside</span>
+                            <span><i class="miss"></i>Missing</span>
+                            <span><i class="extra"></i>Extra</span>
+                        </div>
+                        <div id="error-key" hidden>
+                            Right plot <span>0 <i class="gradient"></i> ≥ 0.08</span>
+                        </div>
+                        <label><input id="cells" type="checkbox" /> Show cells</label>
+                    </div>
+                    <div class="readout">
+                        <span id="hint"
+                            >Move over either slice, tap or use arrow keys to inspect
+                            distances.</span
+                        >
+                        <output id="sample" aria-live="off" hidden></output>
+                    </div>
+                </section>
+                <aside>
+                    <fieldset id="methods">
+                        <legend>Method &amp; precision</legend>
+                        <span id="score-label"></span>
+                        <div id="choices"></div>
+                    </fieldset>
+                    <div id="result" aria-live="polite" aria-atomic="true">
+                        <strong id="score"></strong>
+                        <p id="explain"></p>
+                    </div>
+                </aside>
+            </div>
+            <section class="measurements">
+                <h2>3D measurements <small>8,192 points per distribution</small></h2>
+                <dl>
+                    <div>
+                        <dt>Volume MAE</dt>
+                        <dd id="volume"></dd>
+                    </div>
+                    <div>
+                        <dt>Near-surface MAE</dt>
+                        <dd id="near"></dd>
+                    </div>
+                    <div>
+                        <dt>Worst 1% mean · volume</dt>
+                        <dd id="tail"></dd>
+                    </div>
+                    <div>
+                        <dt>Retained bytes</dt>
+                        <dd id="bytes"></dd>
+                    </div>
+                </dl>
+            </section>
+            <section id="notes">
+                <h2>How it works</h2>
+                <div>
+                    <h3>Reading the slice</h3>
+                    <p>
+                        Signed distance is negative inside a solid and positive outside. Each plot
+                        shows x and y from −0.75 to 0.75 at z = 0. Faint contours are 0.05 units
+                        apart. Stripes mark missing interior. Extra means exterior filled in. The
+                        error map shows absolute distance differences on the right.
+                    </p>
+                    <p>
+                        The ring has radius 0.55 and tube radius 0.04. The spheres each have radius
+                        0.30 with a 0.04 gap. We check 256 points around the tube centreline or 128
+                        along the middle 80% of the gap. Neither these probes nor a slice proves 3D
+                        topology.
+                    </p>
+                </div>
+                <div>
+                    <h3>Spending the bytes</h3>
+                    <p>
+                        The grid spaces samples evenly. Adaptive trees split cells greedily to
+                        reduce squared error, optionally adding a penalty for wrong signs. Both
+                        store 32-bit floats. The packed tree uses dynamic programming to minimise
+                        squared error through depth five. Smaller quantised values can leave room
+                        for more cells.
+                    </p>
+                    <p>
+                        Retained bytes cover the query object and its storage. Try the cell overlay
+                        to see where the field spends its budget. Only the packed tree offers 16-
+                        and 8-bit samples here.
+                    </p>
+                </div>
+                <div>
+                    <h3>Measuring error</h3>
+                    <p>
+                        MAE is mean absolute distance error. Volume points cover the cube [−1, 1]³
+                        uniformly. Near-surface points start on the shape and receive Gaussian noise
+                        (σ = 0.02). The worst 1% mean averages the 82 largest absolute volume
+                        errors.
+                    </p>
+                    <p>
+                        All 48 fields were computed offline with the same samples per shape, using
+                        one fitting seed (0). These are separate runs from the published study
+                        averages. The browser interpolates saved slice cells.
+                        <a href="README.md">Reproduction notes</a>
+                    </p>
+                </div>
+            </section>
+        </main>
+    </body>
+</html>
