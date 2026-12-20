@@ -110,7 +110,7 @@ void export_shape(const Experiment& e) {
                         field.leaves());
         }
     }
-    const PrecisionTree tree(e.reference, e.fit, 5);
+    const PrecisionTree tree(e.reference, e.fit, 5, Box{}, CornerEvaluation::deduplicated);
     for (auto encoding : {Encoding::f32, Encoding::q16, Encoding::q8}) {
         const PrecisionDP solver(tree, budgets.back(), encoding);
         for (auto cap : budgets) {

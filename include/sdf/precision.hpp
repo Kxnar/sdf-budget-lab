@@ -27,7 +27,8 @@ struct RefinementCandidate {
 struct PrecisionTree {
     CandidateTree spatial;
     std::vector<PrecisionNode> nodes;
-    PrecisionTree(const Distance& oracle, const Samples& fit, unsigned depth, Box box = {});
+    PrecisionTree(const Distance& oracle, const Samples& fit, unsigned depth, Box box = {},
+                  CornerEvaluation evaluation = CornerEvaluation::legacy);
     // Append children of the top positive-SSE depth-five cells only. Ranking
     // uses the original fitting pool and decoded q8 residuals, never probes.
     // Call once, on a full depth-five tree, with its original fitting samples.

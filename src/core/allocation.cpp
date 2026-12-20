@@ -76,32 +76,101 @@ double selected_loss(const CandidateTree& t, const Allocation& a, Index v = 0) {
     }
     return result;
 }
+
+float checked_corner(const Distance& oracle, Vec3 point, std::size_t& calls) {
+    const double value = oracle(point);
+    ++calls;
+    if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
+        throw std::invalid_argument("Invalid candidate corner");
+    }
+    return static_cast<float>(value);
+}
+
+std::vector<float> corner_lattice(const Distance& oracle, Box box, std::size_t stride,
+                                  std::size_t& calls) {
+    std::array<std::vector<double>, 3> axes;
+    for (int axis = 0; axis < 3; ++axis) {
+        auto& coords = axes[axis];
+        coords.resize(stride);
+        coords.front() = box.lo[axis] + 0.0;
+        coords.back() = box.hi[axis] + 0.0;
+        for (std::size_t step = stride - 1; step > 0; step >>= 1) {
+            for (std::size_t i = 0; i + step < stride; i += step) {
+                const double lo = coords[i], hi = coords[i + step];
+                // Box::corner reconstructs its upper coordinate via Box::point.
+                // On some domains this differs from hi, even at an internal face.
+                // Fall back before calling the oracle if any level cannot share corners.
+                if (lo + (hi - lo) != hi) {
+                    return {};
+                }
+                if (step > 1) {
+                    coords[i + step / 2] = (lo + hi) * 0.5 + 0.0;
+                }
+            }
+        }
+    }
+    std::vector<float> lattice(stride * stride * stride);
+    std::size_t index = 0;
+    for (double z : axes[2]) {
+        for (double y : axes[1]) {
+            for (double x : axes[0]) {
+                lattice[index++] = checked_corner(oracle, {x, y, z}, calls);
+            }
+        }
+    }
+    return lattice;
+}
 } // namespace
 
 CandidateTree::CandidateTree(const Distance& oracle, const Samples& samples, unsigned depth,
-                             Box box)
+                             Box box, CornerEvaluation evaluation)
     : domain(box), sample_count(samples.size()) {
     box.validate();
     // Deliberate small-tree safeguard; depth 5 has 37,449 candidate nodes.
     if (depth > 5 || samples.empty()) {
         throw std::invalid_argument("Candidate depth must be <=5 and samples nonempty");
     }
+    if (evaluation != CornerEvaluation::legacy && evaluation != CornerEvaluation::deduplicated) {
+        throw std::invalid_argument("Invalid corner evaluation mode");
+    }
     for (const auto& s : samples) {
         if (!box.contains(s.point) || !std::isfinite(s.distance)) {
             throw std::invalid_argument("Invalid fitting sample");
         }
     }
+    std::size_t total_nodes = 0;
+    for (unsigned d = 0; d <= depth; ++d) {
+        total_nodes += std::size_t(1) << (3 * d);
+    }
+    nodes.reserve(total_nodes);
     nodes.resize(1);
-    std::function<void(Index, Box, unsigned, const std::vector<std::size_t>&)> build;
-    build = [&](Index v, Box b, unsigned d, const std::vector<std::size_t>& ids) {
-        for (unsigned c = 0; c < 8; ++c) {
-            const double value = oracle(b.corner(c));
-            ++oracle_calls;
-            if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
-                throw std::invalid_argument("Invalid candidate corner");
+
+    const std::size_t stride = (std::size_t(1) << depth) + 1;
+    std::vector<float> lattice;
+    if (evaluation == CornerEvaluation::deduplicated) {
+        lattice = corner_lattice(oracle, box, stride, physical_oracle_calls);
+    }
+
+    std::function<void(Index, Box, unsigned, std::size_t, std::size_t, std::size_t,
+                       const std::vector<std::size_t>&)>
+        build;
+    build = [&](Index v, Box b, unsigned d, std::size_t gx, std::size_t gy, std::size_t gz,
+                const std::vector<std::size_t>& ids) {
+        if (!lattice.empty()) {
+            const std::size_t step = std::size_t(1) << (depth - d);
+            for (unsigned c = 0; c < 8; ++c) {
+                const std::size_t ix = gx + (c & 1u ? step : 0u);
+                const std::size_t iy = gy + (c & 2u ? step : 0u);
+                const std::size_t iz = gz + (c & 4u ? step : 0u);
+                nodes[v].field.values[c] = lattice[(iz * stride + iy) * stride + ix];
             }
-            nodes[v].field.values[c] = static_cast<float>(value);
+        } else {
+            for (unsigned c = 0; c < 8; ++c) {
+                nodes[v].field.values[c] =
+                    checked_corner(oracle, b.corner(c), physical_oracle_calls);
+            }
         }
+        oracle_calls += 8;
         for (auto id : ids) {
             const auto& s = samples[id];
             const double e =
@@ -121,13 +190,15 @@ CandidateTree::CandidateTree(const Distance& oracle, const Samples& samples, uns
         for (auto id : ids) {
             groups[b.octant(samples[id].point)].push_back(id);
         }
+        const std::size_t half = std::size_t(1) << (depth - d - 1);
         for (unsigned c = 0; c < 8; ++c) {
-            build(first + c, b.child(c), d + 1, groups[c]);
+            build(first + c, b.child(c), d + 1, gx + (c & 1u ? half : 0u),
+                  gy + (c & 2u ? half : 0u), gz + (c & 4u ? half : 0u), groups[c]);
         }
     };
     std::vector<std::size_t> ids(samples.size());
     std::iota(ids.begin(), ids.end(), 0);
-    build(0, box, 0, ids);
+    build(0, box, 0, 0, 0, 0, ids);
 }
 
 std::size_t AllocatedField::budget_for_splits(std::size_t k) {

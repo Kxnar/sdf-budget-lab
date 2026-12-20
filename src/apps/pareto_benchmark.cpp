@@ -48,7 +48,8 @@ void measure(const fs::path& dir, const std::string& shape, double feature, unsi
     const unsigned count = smoke ? 1000 : 50000;
     ShiftedOracle oracle(shape, feature);
     const auto fit = sample_queries(oracle, smoke ? 500 : 10000, seed, .5, feature / 2);
-    PrecisionTree tree([&](Vec3 p) { return oracle.distance(p); }, fit, smoke ? 3 : 5);
+    PrecisionTree tree([&](Vec3 p) { return oracle.distance(p); }, fit, smoke ? 3 : 5, Box{},
+                       CornerEvaluation::deduplicated);
     Q8Losses losses(tree, fit);
     losses.apply(tree, Q8Objective::mse);
     const auto mse = PrecisionDP(tree, budget, Encoding::q8).allocate(budget);

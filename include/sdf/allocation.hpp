@@ -8,11 +8,18 @@ struct CandidateNode {
     double loss{};
 };
 
+// Use deduplicated only for deterministic oracles. If floating-point rounding
+// prevents sharing exact corner coordinates, the build uses legacy evaluation.
+enum class CornerEvaluation : unsigned char { legacy = 0, deduplicated = 1 };
+
 struct CandidateTree {
     Box domain;
     std::vector<CandidateNode> nodes;
-    std::size_t sample_count{}, oracle_calls{};
-    CandidateTree(const Distance& oracle, const Samples& samples, unsigned depth, Box box = {});
+    // oracle_calls counts logical node-corner evaluations (8 * nodes.size()).
+    // physical_oracle_calls counts actual invocations of the oracle callable.
+    std::size_t sample_count{}, oracle_calls{}, physical_oracle_calls{};
+    CandidateTree(const Distance& oracle, const Samples& samples, unsigned depth, Box box = {},
+                  CornerEvaluation evaluation = CornerEvaluation::legacy);
 };
 
 struct Allocation {

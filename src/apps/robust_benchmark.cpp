@@ -32,7 +32,8 @@ void measure(const fs::path& dir, const std::string& shape, double feature, unsi
     const auto valid_n = draw(n, 3000, 1);
 
     const auto start = Clock::now();
-    PrecisionTree tree([&](Vec3 p) { return oracle.distance(p); }, fit_u, smoke ? 3 : 5);
+    PrecisionTree tree([&](Vec3 p) { return oracle.distance(p); }, fit_u, smoke ? 3 : 5, Box{},
+                       CornerEvaluation::deduplicated);
     const auto losses = regime_losses(tree, fit_u, fit_n);
     std::vector<PackedField> fields;
     std::vector<std::size_t> sizes;

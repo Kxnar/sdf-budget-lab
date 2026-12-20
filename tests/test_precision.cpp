@@ -1,5 +1,7 @@
 #include "sdf/precision.hpp"
 #include "sdf/surface.hpp"
+#include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -295,6 +297,193 @@ void topology() {
     check(extract_surface([](Vec3) { return 1.; }, 8).triangles.empty(), "Empty surface");
     rejects([] { extract_surface([](Vec3) { return 0.; }, 0); });
 }
+
+Corners scalar_decode_ref(const EncodedCorners& ec) {
+    Corners v{};
+    if (ec.encoding == Encoding::f32) {
+        std::memcpy(v.data(), ec.data.data(), 32);
+        return v;
+    }
+    float offset_f{}, scale_f{};
+    std::memcpy(&offset_f, ec.data.data(), 4);
+    std::memcpy(&scale_f, ec.data.data() + 4, 4);
+    const double offset = offset_f, scale = scale_f;
+    for (unsigned i = 0; i < 8; ++i) {
+        std::uint16_t q = 0;
+        if (ec.encoding == Encoding::q16) {
+            std::memcpy(&q, ec.data.data() + 8 + 2 * i, 2);
+        } else {
+            q = ec.data[8 + i];
+        }
+        v[i] = static_cast<float>(offset + scale * q);
+    }
+    return v;
+}
+
+double scalar_query_ref(const PrecisionTree& tree, const PrecisionAllocation& a, Vec3 p) {
+    Box b = tree.spatial.domain;
+    std::size_t v = 0;
+    while (a.choice[v] == Encoding::branch) {
+        const auto c = b.octant(p);
+        v = tree.spatial.nodes[v].field.first_child + c;
+        b = b.child(c);
+    }
+    const auto e = a.choice[v];
+    const auto corners = scalar_decode_ref(tree.nodes[v].corners[unsigned(e) - 1]);
+    return interpolate(corners, b, p);
+}
+
+void packed_query_exactness_and_edge_cases() {
+    static_assert(sizeof(void*) != 8 || sizeof(PackedField) == 64, "PackedField size changed");
+
+    // Test both fast-path and extreme-exponent fallback corners in q8 and q16.
+    const std::vector<Corners> corner_cases{
+        {{-1.0f, -0.5f, -0.125f, 0.0f, 0.125f, 0.375f, 0.75f, 1.0f}},
+        {{1.0f, 1.0f + 1e-6f, 1.0f + 2e-6f, 1.0f + 3e-6f, 1.0f + 4e-6f, 1.0f + 5e-6f, 1.0f + 6e-6f,
+          1.0f + 7e-6f}},
+        {{1.0e8f, 1.0e8f, 1.0e8f + 16.0f, 1.0e8f + 32.0f, 1.0e8f + 48.0f, 1.0e8f + 64.0f,
+          1.0e8f + 80.0f, 1.0e8f + 96.0f}},
+        {{1.0e-30f, 1.1e-30f, 1.2e-30f, 1.3e-30f, 1.4e-30f, 1.5e-30f, 1.6e-30f, 1.7e-30f}},
+        {{1.0e30f, 1.0e30f, 1.1e30f, 1.2e30f, 1.3e30f, 1.4e30f, 1.5e30f, 1.6e30f}},
+        {{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+        {{-0.0f, -0.0f, -0.0f, -0.0f, -0.0f, -0.0f, -0.0f, -0.0f}},
+        {{-1.0e-20f, 0.0f, 1.0e-20f, 2.0e-20f, 3.0e-20f, 4.0e-20f, 5.0e-20f, 6.0e-20f}},
+        {{16777216.0f, 16777218.0f, 16777220.0f, 16777222.0f, 16777224.0f, 16777226.0f, 16777228.0f,
+          16777230.0f}},
+    };
+    const std::vector<Vec3> probe_points{
+        {-1.0, -1.0, -1.0},
+        {1.0, 1.0, 1.0},
+        {0.0, 0.0, 0.0},
+        {-0.0, -0.0, -0.0},
+        {std::nextafter(0.0, -1.0), std::nextafter(0.5, 0.0), std::nextafter(1.0, 0.0)},
+        {-0.5, 0.25, -0.75},
+        {0.123456789012345, -0.987654321098765, 0.444444444444444},
+    };
+    for (const auto& c : corner_cases) {
+        PrecisionTree tree([](Vec3) { return 0.0; }, {{{0, 0, 0}, 0.0}}, 0);
+        tree.spatial.nodes[0].field.values = c;
+        for (unsigned e = 0; e < 3; ++e) {
+            const auto enc = static_cast<Encoding>(e + 1);
+            tree.nodes[0].corners[e] = encode_corners(c, enc);
+            const auto decoded = tree.nodes[0].corners[e].decode();
+            const auto expected_decoded = scalar_decode_ref(tree.nodes[0].corners[e]);
+            check(!std::memcmp(decoded.data(), expected_decoded.data(), sizeof(Corners)),
+                  "EncodedCorners::decode bitwise mismatch");
+            PrecisionAllocation a;
+            a.choice = {enc};
+            a.leaves[e] = 1;
+            a.bytes = sizeof(PackedField) + 4 + tree.nodes[0].corners[e].payload_bytes();
+            PackedField field(tree, a);
+            for (const auto& p : probe_points) {
+                const double actual = field.query(p);
+                const double expected = scalar_query_ref(tree, a, p);
+                check(!std::memcmp(&actual, &expected, sizeof(double)),
+                      "PackedField::query single-leaf bitwise mismatch");
+            }
+        }
+    }
+
+    // Standard domain mixed-encoding and fixed-encoding bitwise equivalence, plus boundary/NaN.
+    auto oracle = analytic_oracle("torus", 0.04);
+    const auto fit = sample_queries(*oracle, 2048, 314, 0.5, 0.02);
+    const auto queries = sample_queries(*oracle, 2048, 2718, 0.5, 0.02);
+    const PrecisionTree tree([&](Vec3 p) { return oracle->distance(p); }, fit, 4, Box{},
+                             CornerEvaluation::deduplicated);
+    for (auto mode : {Encoding::f32, Encoding::q16, Encoding::q8, Encoding::branch}) {
+        const auto a = PrecisionDP(tree, 16384, mode).allocate(16384);
+        const PackedField field(tree, a);
+        for (const auto& s : queries) {
+            const double actual = field.query(s.point);
+            const double expected = scalar_query_ref(tree, a, s.point);
+            check(!std::memcmp(&actual, &expected, sizeof(double)),
+                  "PackedField::query bitwise mismatch on torus");
+        }
+        for (const auto& p : probe_points) {
+            const double actual = field.query(p);
+            const double expected = scalar_query_ref(tree, a, p);
+            check(!std::memcmp(&actual, &expected, sizeof(double)),
+                  "PackedField::query boundary bitwise mismatch");
+        }
+        rejects([&] { field.query({std::numeric_limits<double>::quiet_NaN(), 0, 0}); });
+        rejects([&] { field.query({0, std::numeric_limits<double>::quiet_NaN(), 0}); });
+        rejects([&] { field.query({0, 0, std::numeric_limits<double>::quiet_NaN()}); });
+        rejects([&] { field.query({std::nextafter(1.0, 2.0), 0, 0}); });
+        rejects([&] { field.query({0, std::nextafter(-1.0, -2.0), 0}); });
+    }
+
+    // Non-default box bitwise equivalence across all encodings.
+    const Box custom{{-0.3, 0.1, -0.7}, {1.9, 2.3, 0.8}};
+    Samples custom_fit;
+    for (int i = 0; i < 128; ++i) {
+        const Vec3 t{(i % 8 + 0.3) / 8.0, ((i / 8) % 4 + 0.4) / 4.0, (i / 32 + 0.6) / 4.0};
+        const Vec3 p = custom.point(t);
+        custom_fit.push_back({p, std::hypot(p.x - 0.5, p.y - 1.0, p.z) - 0.4});
+    }
+    const Distance sphere = [](Vec3 p) { return std::hypot(p.x - 0.5, p.y - 1.0, p.z) - 0.4; };
+    const PrecisionTree custom_tree(sphere, custom_fit, 3, custom, CornerEvaluation::deduplicated);
+    for (auto mode : {Encoding::f32, Encoding::q16, Encoding::q8, Encoding::branch}) {
+        const auto a = PrecisionDP(custom_tree, 4096, mode).allocate(4096);
+        const PackedField field(custom_tree, a);
+        for (const auto& s : custom_fit) {
+            const double actual = field.query(s.point);
+            const double expected = scalar_query_ref(custom_tree, a, s.point);
+            check(!std::memcmp(&actual, &expected, sizeof(double)),
+                  "PackedField::query non-default box bitwise mismatch");
+        }
+        for (unsigned c = 0; c < 8; ++c) {
+            const Vec3 corner = custom.corner(c);
+            const double actual = field.query(corner);
+            const double expected = scalar_query_ref(custom_tree, a, corner);
+            check(!std::memcmp(&actual, &expected, sizeof(double)),
+                  "PackedField::query non-default corner bitwise mismatch");
+        }
+    }
+}
+
+void deduplicated_precision_tree() {
+    auto oracle = analytic_oracle("torus", 0.04);
+    const auto fit = sample_queries(*oracle, 2048, 55, 0.5, 0.02);
+    std::size_t legacy_phys = 0, dedup_phys = 0;
+    const PrecisionTree legacy(
+        [&](Vec3 p) {
+            ++legacy_phys;
+            return oracle->distance(p);
+        },
+        fit, 5, Box{}, CornerEvaluation::legacy);
+    PrecisionTree dedup(
+        [&](Vec3 p) {
+            ++dedup_phys;
+            return oracle->distance(p);
+        },
+        fit, 5, Box{}, CornerEvaluation::deduplicated);
+    check(legacy.nodes.size() == 37449 && dedup.nodes.size() == 37449, "Depth-5 node count");
+    check(legacy_phys == 299592 && legacy.spatial.oracle_calls == 299592 &&
+              legacy.spatial.physical_oracle_calls == 299592,
+          "Depth-5 legacy counters");
+    check(dedup_phys == 35937 && dedup.spatial.oracle_calls == 299592 &&
+              dedup.spatial.physical_oracle_calls == 35937,
+          "Depth-5 deduplicated counters");
+    for (auto mode : {Encoding::f32, Encoding::q16, Encoding::q8, Encoding::branch}) {
+        const auto a_leg = PrecisionDP(legacy, 16384, mode).allocate(16384);
+        const auto a_ded = PrecisionDP(dedup, 16384, mode).allocate(16384);
+        const PackedField f_leg(legacy, a_leg), f_ded(dedup, a_ded);
+        check(f_leg.bytes() == f_ded.bytes() && f_leg.payload_bytes() == f_ded.payload_bytes(),
+              "Deduplicated packed bytes mismatch");
+        check(std::equal(f_leg.data(), f_leg.data() + f_leg.payload_bytes(), f_ded.data()),
+              "Deduplicated packed payload differs from legacy");
+    }
+    const auto refined = dedup.refine_depth_six(
+        [&](Vec3 p) {
+            ++dedup_phys;
+            return oracle->distance(p);
+        },
+        fit, 8);
+    check(refined.size() == 8 && dedup.spatial.oracle_calls == 299592 + 8 * 64 &&
+              dedup.spatial.physical_oracle_calls == 35937 + 8 * 64 &&
+              dedup_phys == dedup.spatial.physical_oracle_calls,
+          "Refinement counters after deduplicated depth-5 build");
+}
 } // namespace
 
 int main() {
@@ -306,6 +495,8 @@ int main() {
         full_fields();
         selective_refinement();
         topology();
+        packed_query_exactness_and_edge_cases();
+        deduplicated_precision_tree();
         std::cout << checks << " precision/surface checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

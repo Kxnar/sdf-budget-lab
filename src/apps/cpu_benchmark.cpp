@@ -82,7 +82,7 @@ void run(const Oracle& oracle, const fs::path& dir, std::size_t budget, std::siz
     }
     const Distance reference = [&](Vec3 p) { return oracle.distance(p); };
     auto packed = [&](Encoding mode) {
-        const PrecisionTree tree(reference, fit, 4);
+        const PrecisionTree tree(reference, fit, 4, Box{}, CornerEvaluation::deduplicated);
         const PrecisionDP dp(tree, budget, mode);
         return PackedField(tree, dp.allocate(budget));
     };
