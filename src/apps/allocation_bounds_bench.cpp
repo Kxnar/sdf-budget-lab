@@ -265,13 +265,13 @@ void run_timing(const fs::path& out_dir, unsigned rounds) {
                                  CornerEvaluation::deduplicated);
         const std::size_t internal = (tree.nodes.size() - 1) / 8;
 
-        // Warmup pass.
-        {
+        // Warmup passes to stabilize CPU frequency and caches before timing.
+        for (unsigned w = 0; w < 3; ++w) {
             const auto h = compute_convex_hull(tree);
-            const auto g = gittins_allocate(tree, 8192);
-            const auto gr = lookahead_allocate(tree, 8192, 1, true);
-            const auto ex = exact_allocate(tree, 8192);
-            sink = h.lower_bound(28) + g.loss + gr.loss + ex.loss;
+            const auto g = gittins_allocate(tree, 32768);
+            const auto gr = lookahead_allocate(tree, 32768, 1, true);
+            const auto ex = exact_allocate(tree, 32768);
+            sink = sink + h.lower_bound(113) + g.loss + gr.loss + ex.loss;
         }
 
         for (std::size_t budget : budgets) {
