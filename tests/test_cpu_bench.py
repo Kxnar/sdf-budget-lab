@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "common
 from script_paths import ROOT
 
 # isort: split
-from cpu_bench import METHODS, schedule, summary, validate_config
+from cpu_bench import METHODS, SHAPES, schedule, shape_args, summary, validate_config
 from hashing import sha
 
 
@@ -55,6 +55,19 @@ class CpuBench(unittest.TestCase):
         for rounds, budget in [(0, 1024), (6, 1024), (4, 511), (4, 131073)]:
             with self.subTest(rounds=rounds, budget=budget), self.assertRaises(AssertionError):
                 validate_config(rounds, budget)
+        with self.assertRaises(AssertionError):
+            validate_config(4, 1024, shape="unknown")
+        for feature in (0.004, 0.26, float("nan")):
+            with self.subTest(feature=feature), self.assertRaises(AssertionError):
+                validate_config(4, 1024, shape="torus", feature=feature)
+
+    def test_shape_args_backward_compatibility(self):
+        self.assertEqual(shape_args("torus", 0.04), [])
+        self.assertEqual(shape_args("thin_box", 0.04), ["thin_box", "0.04"])
+        self.assertEqual(shape_args("torus", 0.02), ["torus", "0.02"])
+        text = summary(observations(), 4, 1024, True, shape="thin_box", feature=0.04)
+        self.assertTrue(text.startswith("Thin box (f=0.04) | 1024 byte cap"))
+        self.assertEqual(len(SHAPES), 4)
 
     def test_bad_or_unpaired_observations(self):
         for field, value in [
@@ -105,3 +118,23 @@ class CpuBench(unittest.TestCase):
                 path.write_bytes(original[:-1])
                 self.assertNotEqual(subprocess.run(report, capture_output=True).returncode, 0)
                 path.write_bytes(original)
+
+            matrix_dir = Path(tmp) / "matrix"
+            matrix_cmd = [
+                *driver,
+                "matrix",
+                matrix_dir,
+                "--exe",
+                exe,
+                "--baseline",
+                exe,
+                "--shapes",
+                "torus,thin_box",
+                "--budgets",
+                "8192",
+                "--rounds",
+                "4",
+            ]
+            subprocess.run(matrix_cmd, capture_output=True, check=True)
+            csv_lines = (matrix_dir / "matrix_summary.csv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(csv_lines), 1 + 2 * len(METHODS))
