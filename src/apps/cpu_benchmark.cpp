@@ -12,7 +12,17 @@ using namespace sdf::bench;
 namespace fs = std::filesystem;
 
 constexpr std::size_t fit_count = 4096, query_count = 32768;
-constexpr double feature = 0.04;
+constexpr double default_feature = 0.04;
+
+double parse_feature(std::string_view text) {
+    const std::string copy(text);
+    std::size_t parsed = 0;
+    const double value = std::stod(copy, &parsed);
+    if (parsed != copy.size() || !std::isfinite(value) || value < 0.005 || value > 0.25) {
+        throw std::invalid_argument("Invalid feature size: " + copy);
+    }
+    return value;
+}
 
 std::size_t number(std::string_view text, std::size_t minimum, std::size_t maximum) {
     std::size_t n{};
@@ -24,7 +34,7 @@ std::size_t number(std::string_view text, std::size_t minimum, std::size_t maxim
     return n;
 }
 
-void prepare(const Oracle& oracle, const fs::path& dir) {
+void prepare(const Oracle& oracle, const fs::path& dir, double feature) {
     if (!fs::create_directory(dir)) {
         throw std::invalid_argument("Use a fresh input directory");
     }
@@ -109,11 +119,15 @@ int main(int argc, char** argv) {
                       << std::quoted(SDF_BUILD_CONFIGURATION) << R"(,"compiler":)"
                       << std::quoted(SDF_COMPILER) << R"(,"cgal":)" << SDF_CGAL
                       << R"(,"fit_count":)" << fit_count << R"(,"query_count":)" << query_count
-                      << "}\n";
-        } else if (mode == "--prepare" && argc == 3) {
-            prepare(*analytic_oracle("torus", feature), argv[2]);
-        } else if (mode == "--measure" && argc == 5) {
-            run(*analytic_oracle("torus", feature), argv[2], number(argv[3], 512, 131072),
+                      << R"(,"shapes":["torus","thin_box","double_sphere","sphere"]})" << '\n';
+        } else if (mode == "--prepare" && (argc == 3 || argc == 5)) {
+            const std::string shape = argc == 5 ? argv[3] : "torus";
+            const double feature = argc == 5 ? parse_feature(argv[4]) : default_feature;
+            prepare(*analytic_oracle(shape, feature), argv[2], feature);
+        } else if (mode == "--measure" && (argc == 5 || argc == 7)) {
+            const std::string shape = argc == 7 ? argv[5] : "torus";
+            const double feature = argc == 7 ? parse_feature(argv[6]) : default_feature;
+            run(*analytic_oracle(shape, feature), argv[2], number(argv[3], 512, 131072),
                 number(argv[4], 0, 3));
         } else {
             throw std::invalid_argument("Use the driver: python scripts/cpu/cpu_bench.py --help");

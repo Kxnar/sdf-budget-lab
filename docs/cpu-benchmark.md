@@ -25,10 +25,12 @@ prefix the paired command with e.g. `taskset -c 2` to select an available logica
 
 ## What is timed
 
-The baseline (or sole worker) samples one torus with tube radius 0.04. Both sides read the same
+The baseline (or sole worker) defaults to one torus with tube radius 0.04, and optional
+`--shape {torus,thin_box,double_sphere,sphere}` and `--feature <f>` arguments select other
+analytic shapes (use `matrix` to sweep a shape-by-budget grid). Both sides read the same
 4,096 fitting samples (seed 0) and 32,768 queries (seed 10000). Each stream mixes equal numbers
-of uniform and near-surface points with Gaussian noise σ = 0.02 on the latter. The sample files
-use the local native layout. Random draws can differ across standard libraries.
+of uniform and near-surface points with Gaussian noise σ = feature / 2 on the latter. The sample
+files use the local native layout. Random draws can differ across standard libraries.
 
 Each round launches one process per binary, alternating AB then BA. Both use the same method
 order within a round. The starting method rotates each round, so choose a multiple of four
@@ -61,3 +63,67 @@ this check. Use the accuracy studies separately to assess changed numerical beha
 hashes, input hashes and raw observations hash. Adjacent CMake cache flags and the current Git
 checkout are context only, especially for copied binaries. The `report` command checks hashes,
 order and matching results before regenerating the summary without running either binary.
+
+## Recorded comparison: `abc5b1d` vs `8d19567`
+
+Measured on 25 December 2026 on an Intel Core i9-10900K (`Intel64 Family 6 Model 165 Stepping 5`,
+Windows x64) with MSVC 19.44.35228.0 Release builds (`SDF_WITH_CGAL=OFF`), 12 interleaved AB/BA
+rounds per case, 32,768 queries per batch. Every paired comparison verified identical bytes,
+checksum, MAE and per-query prediction SHA-256 across all rounds.
+
+Note on MSVC at `8d19567`: `SDF_USE_AVX2_DISPATCH` in `src/core/precision.cpp` only enabled the
+AVX2/FMA kernel under GCC and Clang. On MSVC, `8d19567` therefore exercises its SSE2 packed
+query kernel plus deduplicated candidate corner evaluations against `abc5b1d`'s scalar query and
+legacy corner evaluation.
+
+### Unmodified `cpu-v1` torus binaries (`abc5b1d` vs `8d19567`)
+
+Full CSV: [abc5b1d_vs_8d19567_torus_unmodified.csv](cpu-v1/abc5b1d_vs_8d19567_torus_unmodified.csv).
+
+| Cap | Method | Bytes | `abc5b1d` query (ns) | `8d19567` query (ns) | Paired query % [Q1, Q3] | Paired build % [Q1, Q3] | `8d19567` / grid |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 8 KiB | `grid` | 6,976 | 17.090 | 17.180 | +0.20% [-4.25, +6.20] | -0.36% [-1.54, +1.77] | 1.00x |
+| 8 KiB | `packed_f32` | 8,036 | 67.087 | 20.007 | -70.42% [-70.91, -69.06] | -3.59% [-6.66, -1.63] | 1.16x |
+| 8 KiB | `packed_q8` | 8,148 | 83.803 | 30.722 | -63.22% [-64.98, -62.02] | -9.21% [-13.97, -1.23] | 1.79x |
+| 16 KiB | `grid` | 13,564 | 16.971 | 17.125 | +1.19% [-1.07, +2.94] | +3.77% [-1.71, +9.85] | 1.00x |
+| 16 KiB | `packed_f32` | 16,228 | 78.001 | 22.639 | -71.10% [-71.53, -70.76] | -5.74% [-8.99, -2.86] | 1.32x |
+| 16 KiB | `packed_q8` | 16,356 | 94.463 | 32.234 | -65.75% [-66.54, -63.03] | -8.05% [-11.68, -6.26] | 1.88x |
+| 32 KiB | `grid` | 32,064 | 16.869 | 16.969 | +0.09% [-3.31, +2.87] | +1.27% [-1.08, +7.73] | 1.00x |
+| 32 KiB | `packed_f32` | 32,612 | 86.581 | 23.260 | -73.16% [-73.47, -71.63] | -3.26% [-7.83, -0.81] | 1.37x |
+| 32 KiB | `packed_q8` | 32,628 | 96.506 | 31.735 | -67.03% [-67.56, -66.72] | -7.88% [-12.57, -4.91] | 1.87x |
+| 64 KiB | `grid` | 62,564 | 17.877 | 17.581 | +0.39% [-1.39, +3.38] | -5.81% [-9.50, -1.08] | 1.00x |
+| 64 KiB | `packed_f32` | 65,380 | 91.995 | 24.405 | -73.78% [-74.03, -72.15] | -4.97% [-6.47, -1.11] | 1.39x |
+| 64 KiB | `packed_q8` | 65,460 | 104.466 | 34.717 | -66.72% [-67.51, -65.20] | -6.06% [-12.03, -5.12] | 1.97x |
+
+### Four-shape × four-budget matrix (`abc5b1d` core vs `8d19567` core, `feature = 0.04`)
+
+Both binaries link the unmodified `sdf_core` sources of `abc5b1d` (with legacy corner
+evaluation) and `8d19567` (with deduplicated corner evaluation) behind the multi-shape driver.
+Full 64-row CSV: [abc5b1d_vs_8d19567_matrix.csv](cpu-v1/abc5b1d_vs_8d19567_matrix.csv).
+
+| Shape | Cap | `grid` (ns) | `packed_q8` `abc5b1d` (ns) | `packed_q8` `8d19567` (ns) | Paired query % | Paired build % | `packed_q8` / `grid` | `grid` MAE | `packed_q8` MAE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `torus` | 8 KiB | 17.13 | 82.66 | 30.90 | -62.73% | -8.05% | 1.80x | 0.04171 | 0.02642 |
+| `torus` | 16 KiB | 17.31 | 93.93 | 32.21 | -65.75% | -8.07% | 1.86x | 0.01850 | 0.01786 |
+| `torus` | 32 KiB | 17.25 | 97.90 | 32.65 | -66.62% | -5.01% | 1.89x | 0.01588 | 0.01649 |
+| `torus` | 64 KiB | 17.39 | 104.26 | 34.35 | -67.06% | -10.19% | 1.98x | 0.00806 | 0.01480 |
+| `thin_box` | 8 KiB | 17.11 | 72.92 | 30.36 | -58.59% | -10.40% | 1.77x | 0.02951 | 0.01412 |
+| `thin_box` | 16 KiB | 17.25 | 80.87 | 31.38 | -61.41% | -8.87% | 1.82x | 0.00416 | 0.00783 |
+| `thin_box` | 32 KiB | 17.33 | 86.51 | 32.62 | -61.77% | -9.50% | 1.88x | 0.00950 | 0.00651 |
+| `thin_box` | 64 KiB | 18.11 | 100.02 | 34.92 | -65.16% | -3.74% | 1.93x | 0.00232 | 0.00516 |
+| `double_sphere` | 8 KiB | 17.00 | 82.03 | 30.93 | -62.29% | -5.04% | 1.82x | 0.01362 | 0.02594 |
+| `double_sphere` | 16 KiB | 17.05 | 95.63 | 32.47 | -66.07% | -6.18% | 1.90x | 0.00807 | 0.01127 |
+| `double_sphere` | 32 KiB | 17.08 | 99.37 | 33.28 | -66.58% | -4.49% | 1.95x | 0.00479 | 0.00915 |
+| `double_sphere` | 64 KiB | 18.28 | 109.12 | 34.91 | -67.87% | -7.93% | 1.91x | 0.00274 | 0.00716 |
+| `sphere` | 8 KiB | 17.85 | 80.33 | 29.69 | -63.18% | -6.83% | 1.66x | 0.00830 | 0.01907 |
+| `sphere` | 16 KiB | 16.89 | 92.52 | 33.26 | -64.09% | -6.39% | 1.97x | 0.00513 | 0.01038 |
+| `sphere` | 32 KiB | 17.62 | 99.91 | 33.79 | -65.78% | -7.12% | 1.92x | 0.00279 | 0.00659 |
+| `sphere` | 64 KiB | 17.54 | 106.93 | 35.42 | -66.93% | -6.40% | 2.02x | 0.00174 | 0.00484 |
+
+Across all 16 shape-budget cells, `8d19567` reduced `packed_q8` query time by 58.6% to 67.9%
+(median -65.8%) and construction time by 3.7% to 10.4% (median -7.5%) with identical outputs,
+while `grid` and `adaptive` controls remained within noise. Even after this gain, `packed_q8` on
+MSVC remained 1.66x to 2.02x slower per query than `grid`. Note also the accuracy caveat visible
+in the table: the uniform grid achieves the lowest overall distance MAE across smooth volumes
+(and whenever its lattice planes intersect a thin feature), whereas adaptive packed fields spend
+their cap on thin features that coarse grids can miss completely.
