@@ -11,15 +11,9 @@
 #if SDF_USE_SSE2
 #include <emmintrin.h>
 #endif
-#ifndef SDF_USE_AVX2_DISPATCH
-#if SDF_USE_SSE2 && defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-#define SDF_USE_AVX2_DISPATCH 1
-#else
-#define SDF_USE_AVX2_DISPATCH 0
-#endif
-#endif
-#if SDF_USE_AVX2_DISPATCH
+#if defined(_MSC_VER) && defined(_M_X64)
 #include <immintrin.h>
+#include <intrin.h>
 #endif
 
 namespace sdf {
@@ -61,179 +55,40 @@ inline __m128 decode_quad_ps_sse2(__m128d voff, __m128d vscale, __m128i q) {
 }
 #endif
 
-#if SDF_USE_AVX2_DISPATCH
-[[noreturn]] void throw_query_out_of_range() {
-    throw std::out_of_range("Query outside packed domain");
-}
-
-#if defined(__clang__)
-#pragma STDC FP_CONTRACT OFF
-#define SDF_AVX2_FMA_ATTR __attribute__((target("avx2,fma"), noinline))
-#else
-#define SDF_AVX2_FMA_ATTR __attribute__((target("avx2,fma"), optimize("fp-contract=off"), noinline))
-#endif
-
-SDF_AVX2_FMA_ATTR double query_avx2_fma(const Box& domain, const unsigned char* base, double px,
-                                        double py, double pz) {
-    const __m256d pv = _mm256_setr_pd(px, py, pz, 0.0);
-    __m256d lo = _mm256_setr_pd(domain.lo.x, domain.lo.y, domain.lo.z, 0.0);
-    __m256d hi = _mm256_setr_pd(domain.hi.x, domain.hi.y, domain.hi.z, 1.0);
-    const __m256d in =
-        _mm256_and_pd(_mm256_cmp_pd(lo, pv, _CMP_LE_OQ), _mm256_cmp_pd(pv, hi, _CMP_LE_OQ));
-    if (__builtin_expect((_mm256_movemask_pd(in) & 7) != 7, 0)) {
-        throw_query_out_of_range();
-    }
-
-    std::uint32_t descriptor = read<std::uint32_t>(base);
-    __m256d uvw;
-    const __m256d half_const = _mm256_set1_pd(0.5);
-    const __m256d std_lo = _mm256_setr_pd(-1.0, -1.0, -1.0, 0.0);
-    const __m256d std_hi = _mm256_setr_pd(1.0, 1.0, 1.0, 1.0);
-    const int is_unit_cube = _mm256_movemask_pd(_mm256_and_pd(
-        _mm256_cmp_pd(lo, std_lo, _CMP_EQ_OQ), _mm256_cmp_pd(hi, std_hi, _CMP_EQ_OQ)));
-    if (__builtin_expect(is_unit_cube == 15, 1)) {
-        __m256d inv_width = half_const;
-        if ((descriptor & 3u) == 0u) {
-            const __m256d zero_d = _mm256_setzero_pd();
-            const __m256d mask0 = _mm256_cmp_pd(zero_d, pv, _CMP_LE_OQ);
-            const unsigned oct0 = static_cast<unsigned>(_mm256_movemask_pd(mask0)) & 7u;
-            lo = _mm256_andnot_pd(mask0, std_lo);
-            __m256d step = half_const;
-            inv_width = _mm256_set1_pd(1.0);
-            descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct0));
-            while ((descriptor & 3u) == 0u) {
-                const __m256d mid = _mm256_add_pd(lo, step);
-                const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
-                const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
-                lo = _mm256_blendv_pd(lo, mid, mask);
-                step = _mm256_mul_pd(step, half_const);
-                inv_width = _mm256_add_pd(inv_width, inv_width);
-                descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct));
+detail::CpuFeatures detect_cpu_features() {
+    detail::CpuFeatures features{};
+#if defined(_MSC_VER) && defined(_M_X64)
+    int info[4]{};
+    __cpuid(info, 0);
+    const int max_leaf = info[0];
+    if (max_leaf >= 7) {
+        __cpuid(info, 1);
+        const bool has_fma = (info[2] & (1 << 12)) != 0;
+        const bool has_osxsave = (info[2] & (1 << 27)) != 0;
+        const bool has_avx = (info[2] & (1 << 28)) != 0;
+        if (has_osxsave && has_avx) {
+            const unsigned long long xcr0 = _xgetbv(0);
+            const bool ymm_enabled = (xcr0 & 0x6ULL) == 0x6ULL;
+            if (ymm_enabled) {
+                __cpuidex(info, 7, 0);
+                const bool has_bmi1 = (info[1] & (1 << 3)) != 0;
+                const bool has_avx2 = (info[1] & (1 << 5)) != 0;
+                const bool has_bmi2 = (info[1] & (1 << 8)) != 0;
+                features.avx2_fma = has_avx2 && has_fma;
+                features.bmi2 = has_bmi1 && has_bmi2;
             }
         }
-        uvw = _mm256_mul_pd(_mm256_sub_pd(pv, lo), inv_width);
-    } else {
-        while ((descriptor & 3u) == 0u) {
-            const __m256d mid = _mm256_mul_pd(_mm256_add_pd(lo, hi), half_const);
-            const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
-            const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
-            lo = _mm256_blendv_pd(lo, mid, mask);
-            hi = _mm256_blendv_pd(mid, hi, mask);
-            descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct));
-        }
-        uvw = _mm256_div_pd(_mm256_sub_pd(pv, lo), _mm256_sub_pd(hi, lo));
     }
-
-    const unsigned char* const leaf = base + (descriptor & ~3u);
-    const unsigned tag = descriptor & 3u;
-    __m256d d03, d47;
-    if (__builtin_expect(tag == static_cast<unsigned>(Encoding::q8), 1)) {
-        // When offset and scale are normal floats with biased exponents 64..191
-        // and exponent difference in [-20, +28], offset + scale * q fits within 53 bits,
-        // so double addition has zero rounding error and fmaf(scale, float(q), offset)
-        // is bit-identical to static_cast<float>(double(offset) + double(scale) * q).
-        const std::uint64_t meta64 = read<std::uint64_t>(leaf);
-        const std::uint32_t off_exp = static_cast<std::uint32_t>(meta64 >> 23) & 0xFFu;
-        const std::uint32_t scl_exp = static_cast<std::uint32_t>(meta64 >> 55) & 0xFFu;
-        const bool in_range =
-            (((off_exp - 64u) | (scl_exp - 64u)) < 128u) && ((off_exp - scl_exp + 20u) <= 48u);
-        if (__builtin_expect(in_range, 1)) {
-            std::uint64_t raw_q8{};
-            std::memcpy(&raw_q8, leaf + 8, sizeof(raw_q8));
-            const __m256 q_f32 = _mm256_cvtepi32_ps(
-                _mm256_cvtepu8_epi32(_mm_cvtsi64_si128(static_cast<long long>(raw_q8))));
-            const __m256 voff_f = _mm256_set1_ps(read<float>(leaf));
-            const __m256 vscale_f = _mm256_set1_ps(read<float>(leaf + 4));
-            const __m256 c_f32 = _mm256_fmadd_ps(vscale_f, q_f32, voff_f);
-            d03 = _mm256_cvtps_pd(_mm256_castps256_ps128(c_f32));
-            d47 = _mm256_cvtps_pd(_mm256_extractf128_ps(c_f32, 1));
-        } else {
-            const __m256d voff = _mm256_set1_pd(static_cast<double>(read<float>(leaf)));
-            const __m256d vscale = _mm256_set1_pd(static_cast<double>(read<float>(leaf + 4)));
-            std::uint32_t q_lo{}, q_hi{};
-            std::memcpy(&q_lo, leaf + 8, sizeof(q_lo));
-            std::memcpy(&q_hi, leaf + 12, sizeof(q_hi));
-            const __m256d q03 =
-                _mm256_cvtepi32_pd(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(static_cast<int>(q_lo))));
-            const __m256d q47 =
-                _mm256_cvtepi32_pd(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(static_cast<int>(q_hi))));
-            d03 = _mm256_cvtps_pd(_mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q03, voff)));
-            d47 = _mm256_cvtps_pd(_mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q47, voff)));
-        }
-    } else if (tag == static_cast<unsigned>(Encoding::f32)) {
-        __m128 f03, f47;
-        std::memcpy(&f03, leaf, 16);
-        std::memcpy(&f47, leaf + 16, 16);
-        d03 = _mm256_cvtps_pd(f03);
-        d47 = _mm256_cvtps_pd(f47);
-    } else {
-        const std::uint64_t meta64 = read<std::uint64_t>(leaf);
-        const std::uint32_t off_exp = static_cast<std::uint32_t>(meta64 >> 23) & 0xFFu;
-        const std::uint32_t scl_exp = static_cast<std::uint32_t>(meta64 >> 55) & 0xFFu;
-        const bool in_range =
-            (((off_exp - 64u) | (scl_exp - 64u)) < 128u) && ((off_exp - scl_exp + 12u) <= 40u);
-        if (__builtin_expect(in_range, 1)) {
-            __m128i w;
-            std::memcpy(&w, leaf + 8, 16);
-            const __m256 q_f32 = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(w));
-            const __m256 voff_f = _mm256_set1_ps(read<float>(leaf));
-            const __m256 vscale_f = _mm256_set1_ps(read<float>(leaf + 4));
-            const __m256 c_f32 = _mm256_fmadd_ps(vscale_f, q_f32, voff_f);
-            d03 = _mm256_cvtps_pd(_mm256_castps256_ps128(c_f32));
-            d47 = _mm256_cvtps_pd(_mm256_extractf128_ps(c_f32, 1));
-        } else {
-            const __m256d voff = _mm256_set1_pd(static_cast<double>(read<float>(leaf)));
-            const __m256d vscale = _mm256_set1_pd(static_cast<double>(read<float>(leaf + 4)));
-            std::uint64_t q_lo{}, q_hi{};
-            std::memcpy(&q_lo, leaf + 8, sizeof(q_lo));
-            std::memcpy(&q_hi, leaf + 16, sizeof(q_hi));
-            const __m256d q03 = _mm256_cvtepi32_pd(
-                _mm_cvtepu16_epi32(_mm_cvtsi64_si128(static_cast<long long>(q_lo))));
-            const __m256d q47 = _mm256_cvtepi32_pd(
-                _mm_cvtepu16_epi32(_mm_cvtsi64_si128(static_cast<long long>(q_hi))));
-            d03 = _mm256_cvtps_pd(_mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q03, voff)));
-            d47 = _mm256_cvtps_pd(_mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q47, voff)));
-        }
-    }
-
-    const __m256d one_minus = _mm256_sub_pd(_mm256_set1_pd(1.0), uvw);
-    const __m128d uv = _mm256_castpd256_pd128(uvw);
-    const __m128d one_minus_uv = _mm256_castpd256_pd128(one_minus);
-    const __m128d wx2 = _mm_unpacklo_pd(one_minus_uv, uv);
-    const __m256d wx4 = _mm256_insertf128_pd(_mm256_castpd128_pd256(wx2), wx2, 1);
-    const __m256d wy4 =
-        _mm256_insertf128_pd(_mm256_castpd128_pd256(_mm_unpackhi_pd(one_minus_uv, one_minus_uv)),
-                             _mm_unpackhi_pd(uv, uv), 1);
-    const __m256d wz0 = _mm256_permute4x64_pd(one_minus, 0xAA);
-    const __m256d wz1 = _mm256_permute4x64_pd(uvw, 0xAA);
-
-    const __m256d t03 = _mm256_mul_pd(_mm256_mul_pd(_mm256_mul_pd(d03, wx4), wy4), wz0);
-    const __m256d t47 = _mm256_mul_pd(_mm256_mul_pd(_mm256_mul_pd(d47, wx4), wy4), wz1);
-
-    const __m128d t01 = _mm256_castpd256_pd128(t03);
-    const __m128d t23 = _mm256_extractf128_pd(t03, 1);
-    const __m128d t45 = _mm256_castpd256_pd128(t47);
-    const __m128d t67 = _mm256_extractf128_pd(t47, 1);
-
-    double value = 0.0;
-    value += _mm_cvtsd_f64(t01);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t01, t01));
-    value += _mm_cvtsd_f64(t23);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t23, t23));
-    value += _mm_cvtsd_f64(t45);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t45, t45));
-    value += _mm_cvtsd_f64(t67);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t67, t67));
-    return value;
-}
-
-bool detect_avx2_fma() {
+#elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
     __builtin_cpu_init();
-    return __builtin_cpu_supports("avx2") != 0 && __builtin_cpu_supports("fma") != 0;
+    features.avx2_fma = __builtin_cpu_supports("avx2") != 0 && __builtin_cpu_supports("fma") != 0;
+    features.bmi2 = __builtin_cpu_supports("bmi") != 0 && __builtin_cpu_supports("bmi2") != 0;
+#endif
+    return features;
 }
 
-const bool kHasAvx2Fma = detect_avx2_fma();
-#endif
+const detail::CpuFeatures kCpuFeatures = detect_cpu_features();
+const bool kHasAvx2Dispatch = kCpuFeatures.avx2_fma && kCpuFeatures.bmi2;
 
 Corners decode(const unsigned char* p, Encoding e) {
     Corners v;
@@ -678,7 +533,19 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
         next += n;
         return static_cast<std::uint32_t>(pos);
     };
-    std::function<void(std::size_t, std::size_t)> pack = [&](std::size_t v, std::size_t dst) {
+
+    // BFS / level-order layout: pack all branch descriptor blocks contiguously first
+    // (root at 0, level 1 at 4, level 2 next, ...), followed by all leaf payloads.
+    struct Pending {
+        std::size_t node;
+        std::size_t dst;
+    };
+
+    std::vector<Pending> queue;
+    std::vector<Pending> leaves;
+    queue.push_back({0, 0});
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const auto [v, dst] = queue[head];
         const auto e = a.choice[v];
         if (e == Encoding::branch) {
             const auto first = t.spatial.nodes[v].field.first_child;
@@ -688,20 +555,23 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
             const auto pos = reserve(32);
             write(data_.get() + dst, pos);
             for (unsigned c = 0; c < 8; ++c) {
-                pack(first + c, pos + 4 * c);
+                queue.push_back({first + c, pos + 4 * c});
             }
         } else {
-            const auto length = payload(e);
-            const auto& corners = t.nodes[v].corners[unsigned(e) - 1];
-            if (corners.encoding != e) {
-                throw std::invalid_argument("Leaf encoding mismatch");
-            }
-            const auto pos = reserve(length);
-            write(data_.get() + dst, pos | unsigned(e));
-            std::memcpy(data_.get() + pos, corners.data.data(), length);
+            leaves.push_back({v, dst});
         }
-    };
-    pack(0, 0);
+    }
+    for (const auto& [v, dst] : leaves) {
+        const auto e = a.choice[v];
+        const auto length = payload(e);
+        const auto& corners = t.nodes[v].corners[unsigned(e) - 1];
+        if (corners.encoding != e) {
+            throw std::invalid_argument("Leaf encoding mismatch");
+        }
+        const auto pos = reserve(length);
+        write(data_.get() + dst, pos | unsigned(e));
+        std::memcpy(data_.get() + pos, corners.data.data(), length);
+    }
     if (next != size_) {
         throw std::invalid_argument("Allocation byte accounting mismatch");
     }
@@ -715,59 +585,94 @@ PackedField::PackedField(const Distance& oracle, unsigned depth, Encoding encodi
     if (depth > 6) {
         throw std::invalid_argument("Full diagnostic depth must be <=6");
     }
-    const std::size_t leaves = std::size_t(1) << (3 * depth), branches = (leaves - 1) / 7;
-    size_ = 4 * branches + (4 + payload(encoding)) * leaves;
+    const std::size_t leaf_count = std::size_t(1) << (3 * depth), branches = (leaf_count - 1) / 7;
+    size_ = 4 * branches + (4 + payload(encoding)) * leaf_count;
     data_ = std::make_unique<unsigned char[]>(size_);
     std::size_t next = 4;
     oracle_calls = 0;
-    std::function<void(std::size_t, Box, unsigned)> build = [&](std::size_t dst, Box b,
-                                                                unsigned d) {
-        const auto pos = next;
-        if (d < depth) {
+
+    struct Pending {
+        Box box;
+        std::size_t dst;
+        unsigned level;
+    };
+
+    std::vector<Pending> queue;
+    queue.reserve(branches + leaf_count);
+    std::vector<Pending> leaves;
+    leaves.reserve(leaf_count);
+    queue.push_back({domain, 0, 0});
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const auto item = queue[head];
+        if (item.level < depth) {
+            const auto pos = next;
             next += 32;
-            write(data_.get() + dst, static_cast<std::uint32_t>(pos));
+            write(data_.get() + item.dst, static_cast<std::uint32_t>(pos));
             for (unsigned c = 0; c < 8; ++c) {
-                build(pos + 4 * c, b.child(c), d + 1);
+                queue.push_back({item.box.child(c), pos + 4 * c, item.level + 1});
             }
         } else {
-            Corners values;
-            for (unsigned c = 0; c < 8; ++c) {
-                const double value = oracle(b.corner(c));
-                ++oracle_calls;
-                if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
-                    throw std::invalid_argument("Invalid full-field corner");
-                }
-                values[c] = static_cast<float>(value);
-            }
-            const auto encoded = encode_corners(values, encoding);
-            next += encoded.payload_bytes();
-            write(data_.get() + dst, static_cast<std::uint32_t>(pos) | unsigned(encoding));
-            std::memcpy(data_.get() + pos, encoded.data.data(), encoded.payload_bytes());
+            leaves.push_back(item);
         }
-    };
-    build(0, domain, 0);
+    }
+    for (const auto& item : leaves) {
+        Corners values;
+        for (unsigned c = 0; c < 8; ++c) {
+            const double value = oracle(item.box.corner(c));
+            ++oracle_calls;
+            if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
+                throw std::invalid_argument("Invalid full-field corner");
+            }
+            values[c] = static_cast<float>(value);
+        }
+        const auto encoded = encode_corners(values, encoding);
+        const auto pos = next;
+        next += encoded.payload_bytes();
+        write(data_.get() + item.dst, static_cast<std::uint32_t>(pos) | unsigned(encoding));
+        std::memcpy(data_.get() + pos, encoded.data.data(), encoded.payload_bytes());
+    }
     if (next != size_) {
         throw std::logic_error("Full-field size mismatch");
     }
 }
 
-double PackedField::query(Vec3 p) const {
-#if SDF_USE_AVX2_DISPATCH
-    if (__builtin_expect(kHasAvx2Fma, 1)) {
-        return query_avx2_fma(domain_, data_.get(), p.x, p.y, p.z);
+namespace detail {
+CpuFeatures cpu_features() {
+    return kCpuFeatures;
+}
+
+void throw_packed_out_of_range() {
+    throw std::out_of_range("Query outside packed domain");
+}
+
+double packed_query_scalar(const Box& domain, const unsigned char* base, const Vec3& p) {
+    if (!domain.contains(p)) {
+        throw_packed_out_of_range();
     }
-#endif
+    std::size_t v = 0;
+    Box b = domain;
+    for (;;) {
+        const auto descriptor = read<std::uint32_t>(base + v);
+        const auto e = static_cast<Encoding>(descriptor & 3u);
+        const auto offset = descriptor & ~3u;
+        if (e != Encoding::branch) {
+            return interpolate(decode(base + offset, e), b, p);
+        }
+        v = offset + 4 * b.descend(p);
+    }
+}
+
+double packed_query_sse2(const Box& domain, const unsigned char* base, const Vec3& p) {
 #if SDF_USE_SSE2
     const __m128d p_xy = _mm_set_pd(p.y, p.x);
-    __m128d lo_xy = _mm_set_pd(domain_.lo.y, domain_.lo.x);
-    __m128d hi_xy = _mm_set_pd(domain_.hi.y, domain_.hi.x);
-    double lo_z = domain_.lo.z, hi_z = domain_.hi.z;
+    __m128d lo_xy = _mm_set_pd(domain.lo.y, domain.lo.x);
+    __m128d hi_xy = _mm_set_pd(domain.hi.y, domain.hi.x);
+    double lo_z = domain.lo.z, hi_z = domain.hi.z;
     const __m128d in_xy = _mm_and_pd(_mm_cmple_pd(lo_xy, p_xy), _mm_cmple_pd(p_xy, hi_xy));
     if (_mm_movemask_pd(in_xy) != 3 || !(p.z >= lo_z && p.z <= hi_z)) {
-        throw std::out_of_range("Query outside packed domain");
+        throw_packed_out_of_range();
     }
     const __m128d half = _mm_set1_pd(0.5);
-    const unsigned char* const base = data_.get();
     std::uint32_t descriptor = read<std::uint32_t>(base);
     while ((descriptor & 3u) == 0u) {
         const __m128d mid_xy = _mm_mul_pd(_mm_add_pd(lo_xy, hi_xy), half);
@@ -845,20 +750,47 @@ double PackedField::query(Vec3 p) const {
     value += _mm_cvtsd_f64(_mm_unpackhi_pd(t67, t67));
     return value;
 #else
-    if (!domain_.contains(p)) {
-        throw std::out_of_range("Query outside packed domain");
-    }
-    std::size_t v = 0;
-    Box b = domain_;
-    for (;;) {
-        const auto descriptor = read<std::uint32_t>(data_.get() + v);
-        const auto e = static_cast<Encoding>(descriptor & 3u);
-        const auto offset = descriptor & ~3u;
-        if (e != Encoding::branch) {
-            return interpolate(decode(data_.get() + offset, e), b, p);
-        }
-        v = offset + 4 * b.descend(p);
-    }
+    return packed_query_scalar(domain, base, p);
 #endif
+}
+
+void packed_query_batch_scalar(const Box& domain, const unsigned char* base, const Vec3* points,
+                               double* out, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) {
+        out[i] = packed_query_sse2(domain, base, points[i]);
+    }
+}
+} // namespace detail
+
+double PackedField::query(Vec3 p) const {
+    if (kHasAvx2Dispatch) {
+        return detail::packed_query_avx2_fma_bmi2(domain_, data_.get(), p);
+    }
+    return detail::packed_query_sse2(domain_, data_.get(), p);
+}
+
+void PackedField::query_batch(const Vec3* points, double* out, std::size_t count) const {
+    if (count == 0) {
+        return;
+    }
+    if (kHasAvx2Dispatch) {
+        detail::packed_query_batch_avx2(domain_, data_.get(), points, out, count);
+    } else {
+        detail::packed_query_batch_scalar(domain_, data_.get(), points, out, count);
+    }
+}
+
+void PackedField::query_batch(const Samples& samples, double* out) const {
+    if (samples.empty()) {
+        return;
+    }
+    if (kHasAvx2Dispatch) {
+        detail::packed_query_batch_samples_avx2(domain_, data_.get(), samples.data(), out,
+                                                samples.size());
+    } else {
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            out[i] = detail::packed_query_sse2(domain_, data_.get(), samples[i].point);
+        }
+    }
 }
 } // namespace sdf

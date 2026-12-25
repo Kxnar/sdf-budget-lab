@@ -1,4 +1,5 @@
 #include "sdf/field.hpp"
+#include "sdf/precision.hpp"
 #include <limits>
 #include <numeric>
 #include <queue>
@@ -21,7 +22,34 @@ void check_point(Vec3 p, const Box& b) {
         throw std::out_of_range("Query outside field domain or non-finite");
     }
 }
+
+double grid_query_point(const Box& domain, std::size_t n, const float* values, Vec3 p) {
+    check_point(p, domain);
+    std::array<std::size_t, 3> base{};
+    Vec3 t;
+    for (int axis = 0; axis < 3; ++axis) {
+        const double q =
+            (p[axis] - domain.lo[axis]) / (domain.hi[axis] - domain.lo[axis]) * double(n - 1);
+        base[axis] = std::min(static_cast<std::size_t>(q), n - 2);
+        t[axis] = q - double(base[axis]);
+    }
+    Corners c{};
+    for (unsigned i = 0; i < 8; ++i) {
+        c[i] = values[base[0] + (i & 1) +
+                      n * (base[1] + ((i >> 1) & 1) + n * (base[2] + ((i >> 2) & 1)))];
+    }
+    return interpolate(c, {{0, 0, 0}, {1, 1, 1}}, t);
+}
 } // namespace
+
+namespace detail {
+void grid_query_batch_scalar(const Box& domain, std::size_t n, const float* values,
+                             const Vec3* points, double* out, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) {
+        out[i] = grid_query_point(domain, n, values, points[i]);
+    }
+}
+} // namespace detail
 
 UniformGrid::UniformGrid(const Distance& f, std::size_t budget, Box domain) : domain_(domain) {
     domain.validate();
@@ -52,21 +80,34 @@ UniformGrid::UniformGrid(const Distance& f, std::size_t budget, Box domain) : do
 }
 
 double UniformGrid::query(Vec3 p) const {
-    check_point(p, domain_);
-    std::array<std::size_t, 3> base{};
-    Vec3 t;
-    for (int axis = 0; axis < 3; ++axis) {
-        const double q =
-            (p[axis] - domain_.lo[axis]) / (domain_.hi[axis] - domain_.lo[axis]) * double(n_ - 1);
-        base[axis] = std::min(static_cast<std::size_t>(q), n_ - 2);
-        t[axis] = q - double(base[axis]);
+    return grid_query_point(domain_, n_, values_.get(), p);
+}
+
+void UniformGrid::query_batch(const Vec3* points, double* out, std::size_t count) const {
+    if (count == 0) {
+        return;
     }
-    Corners c{};
-    for (unsigned i = 0; i < 8; ++i) {
-        c[i] = values_[base[0] + (i & 1) +
-                       n_ * (base[1] + ((i >> 1) & 1) + n_ * (base[2] + ((i >> 2) & 1)))];
+    const auto cpu = detail::cpu_features();
+    if (cpu.avx2_fma && cpu.bmi2) {
+        detail::grid_query_batch_avx2(domain_, n_, values_.get(), points, out, count);
+    } else {
+        detail::grid_query_batch_scalar(domain_, n_, values_.get(), points, out, count);
     }
-    return interpolate(c, {{0, 0, 0}, {1, 1, 1}}, t);
+}
+
+void UniformGrid::query_batch(const Samples& samples, double* out) const {
+    if (samples.empty()) {
+        return;
+    }
+    const auto cpu = detail::cpu_features();
+    if (cpu.avx2_fma && cpu.bmi2) {
+        detail::grid_query_batch_samples_avx2(domain_, n_, values_.get(), samples.data(), out,
+                                              samples.size());
+    } else {
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            out[i] = grid_query_point(domain_, n_, values_.get(), samples[i].point);
+        }
+    }
 }
 
 AdaptiveField::AdaptiveField(const Distance& f, const Samples& training, std::size_t budget,
