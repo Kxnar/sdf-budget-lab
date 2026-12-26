@@ -171,6 +171,30 @@ in the table: the uniform grid achieves the lowest overall distance MAE across s
 (and whenever its lattice planes intersect a thin feature), whereas adaptive packed fields spend
 their cap on thin features that coarse grids can miss completely.
 
+## Provisional GCC historical comparison
+
+On a Ryzen 7 5700U (Linux x86-64, GCC 16.2.1, Release, CGAL off), `8d19567`
+reduced warm serial packed q8 time by **43.53%** against `abc5b1d`. The 16 shape
+and cap medians ranged from 38.00% to 49.71% lower. With baseline first the median
+reduction was 43.40%, and with candidate first it was 44.02%. The 16 KiB torus
+alone measured **42.94% lower**, with separate medians of 63.81 and 36.35 ns/query.
+The candidate's AVX2/FMA dispatch flag was set at runtime, verified in GDB at
+`main`. All 64 method and cell prediction hashes agreed between revisions.
+
+These are medians of within-round percentage changes, first within a cell and
+then across cells. A percentage computed from two separate timing medians can differ.
+The one-minute load was 17.32–21.93 on 16 logical CPUs. Treat the result as
+provisional. It describes the historical change already on main. The new branch
+requires a separate comparison against `8d19567`.
+
+```bash
+CXX=g++ CMAKE_GENERATOR=Ninja python scripts/cpu/compare_revisions.py runs/paired-history \
+  --boost "$BOOST" --lock "$LOCK"
+```
+
+See the [matrix](cpu-v1/gcc_history.csv), [raw rounds and load](cpu-v1/gcc_history_rounds.csv)
+and [source and executable hashes](cpu-v1/gcc_history_sources.json).
+
 ## Matched serial and batch queries on Linux
 
 Use a completed `compare_revisions.py` matrix as input. The example uses a Bash shell,
