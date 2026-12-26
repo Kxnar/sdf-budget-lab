@@ -79,6 +79,7 @@ target_compile_definitions(sdf_cpu_bench PRIVATE
   SDF_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
   SDF_CGAL=$<BOOL:${SDF_WITH_CGAL}>)
 sdf_benchmark(sdf_allocation_bench allocation_benchmark.cpp)
+sdf_benchmark(sdf_allocation_bounds_bench allocation_bounds_bench.cpp)
 sdf_benchmark(sdf_precision_bench precision_benchmark.cpp)
 sdf_benchmark(sdf_tail_bench tail_benchmark.cpp)
 sdf_benchmark(sdf_pareto_bench pareto_benchmark.cpp)
