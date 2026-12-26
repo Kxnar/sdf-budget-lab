@@ -138,6 +138,28 @@ void unlock() {
           "Gittins allocator at k=2");
 }
 
+void malformed_trees() {
+    const CandidateTree tree([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, 2);
+    const auto cap = AllocatedField::budget_for_splits(3);
+    auto invalid = [&](auto mutate) {
+        auto bad = tree;
+        mutate(bad.nodes);
+        rejects([&] { analyze_tree_gains(bad); });
+        rejects([&] { compute_convex_hull(bad); });
+        rejects([&] { gittins_allocate(bad, cap); });
+        rejects([&] { exact_allocate(bad, cap); });
+        rejects([&] { lookahead_allocate(bad, cap); });
+    };
+    invalid([](auto& nodes) { nodes[1].field.first_child = 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = nodes[1].field.first_child + 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = 0; });
+    invalid([](auto& nodes) { nodes.pop_back(); });
+    invalid([](auto& nodes) { nodes.back().loss = std::numeric_limits<double>::quiet_NaN(); });
+    invalid(
+        [](auto& nodes) { nodes[1].loss = nodes[2].loss = std::numeric_limits<double>::max(); });
+}
+
 void convex_hull_and_adversarial() {
     // 1. Depth-3 and depth-4 randomized non-monotone / negative-gain trees.
     std::mt19937_64 rng(20261225ULL);
@@ -256,7 +278,10 @@ void convex_hull_and_adversarial() {
         }
         adv.nodes[cur].loss = 0.0;
         adv.nodes[decoy].loss = 1.0;
-        adv.nodes[adv.nodes[decoy].field.first_child].loss = 1.0 - eps;
+        for (auto child = adv.nodes[decoy].field.first_child; child;
+             child = adv.nodes[child].field.first_child) {
+            adv.nodes[child].loss = 1.0 - eps;
+        }
 
         const auto cap = AllocatedField::budget_for_splits(d);
         const auto exact = exact_allocate(adv, cap);
@@ -268,7 +293,7 @@ void convex_hull_and_adversarial() {
         check(hull.is_exact_breakpoint(d), "Adversarial K=d must be exact breakpoint");
         for (unsigned h = 1; h < d; ++h) {
             const auto la = lookahead_allocate(adv, cap, h, true);
-            check(la.loss > big_m, "Lookahead with h < d should be trapped on adversarial tree");
+            close(la.loss, big_m + 2.0 - eps, "Adversarial lookahead loss");
         }
     }
 
@@ -467,6 +492,7 @@ int main() {
     try {
         exhaustive();
         unlock();
+        malformed_trees();
         convex_hull_and_adversarial();
         real_tree();
         deduplicated_corners();

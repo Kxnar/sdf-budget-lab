@@ -30,10 +30,17 @@ TreeStructure extract_structure(const CandidateTree& t) {
         throw std::invalid_argument("Empty candidate tree");
     }
     const std::size_t n = t.nodes.size();
+    if (n > invalid_index) {
+        throw std::invalid_argument("Candidate indices exceed representation");
+    }
     TreeStructure s;
     s.parent.assign(n, invalid_index);
     s.gains.assign(n, 0.0);
     for (std::size_t v = 0; v < n; ++v) {
+        // All edges point forward, so every non-root must already have one parent.
+        if (v && s.parent[v] == invalid_index) {
+            throw std::invalid_argument("Disconnected candidate node");
+        }
         if (!std::isfinite(t.nodes[v].loss)) {
             throw std::invalid_argument("Non-finite candidate loss");
         }
@@ -41,16 +48,22 @@ TreeStructure extract_structure(const CandidateTree& t) {
         if (!first) {
             continue;
         }
-        if (static_cast<std::size_t>(first) + 8 > n) {
+        if (first <= v || first >= n || n - first < 8) {
             throw std::invalid_argument("Invalid candidate child index");
         }
         ++s.internal_nodes;
         double child_sum = 0.0;
         for (unsigned c = 0; c < 8; ++c) {
+            if (s.parent[first + c] != invalid_index) {
+                throw std::invalid_argument("Multiple candidate parents");
+            }
             s.parent[first + c] = static_cast<Index>(v);
             child_sum += t.nodes[first + c].loss;
         }
         s.gains[v] = t.nodes[v].loss - child_sum;
+        if (!std::isfinite(s.gains[v])) {
+            throw std::invalid_argument("Non-finite candidate gain");
+        }
     }
     return s;
 }
@@ -149,6 +162,9 @@ ConvexHull compute_convex_hull_from_structure(const CandidateTree& t, const Tree
             cum_gain += block.gain;
             block.cumulative_splits = cum_splits;
             block.cumulative_loss = hull.root_loss - cum_gain;
+            if (!std::isfinite(block.cumulative_loss)) {
+                throw std::overflow_error("Non-finite hull loss");
+            }
             hull.max_block_size = std::max(hull.max_block_size, block.size);
             hull.blocks.push_back(std::move(block));
         } else {
@@ -156,6 +172,9 @@ ConvexHull compute_convex_hull_from_structure(const CandidateTree& t, const Tree
             const Index p_rep = find_rep(s.parent[top_node]);
             const Index p_top = block_top[p_rep];
             const double merged_sum = block_sum[p_rep] + block_sum[c_rep];
+            if (!std::isfinite(merged_sum)) {
+                throw std::overflow_error("Non-finite block gain");
+            }
             const std::size_t merged_count = block_count[p_rep] + block_count[c_rep];
             const Index merged_head = block_head[p_rep];
             const Index merged_tail = block_tail[c_rep];
@@ -383,6 +402,7 @@ AllocatedField::AllocatedField(const CandidateTree& t, const Allocation& a) : do
     if (a.split.size() != t.nodes.size()) {
         throw std::invalid_argument("Allocation size mismatch");
     }
+    extract_structure(t);
     std::vector<AdaptiveField::Node> packed(1);
     std::function<void(Index, Index)> copy = [&](Index src, Index dst) {
         packed[dst].values = t.nodes[src].field.values;
@@ -420,6 +440,7 @@ double AllocatedField::query(Vec3 p) const {
 
 Allocation exact_allocate(const CandidateTree& t, std::size_t bytes) {
     const auto cap = capacity(t, bytes);
+    extract_structure(t);
     Allocation a;
     a.split.resize(t.nodes.size());
     const auto dp = tables(t, cap, a);
@@ -439,6 +460,7 @@ Allocation lookahead_allocate(const CandidateTree& t, std::size_t bytes, std::si
         throw std::invalid_argument("Lookahead horizon must be in [1,64]");
     }
     const auto cap = capacity(t, bytes);
+    extract_structure(t);
     Allocation a;
     a.split.resize(t.nodes.size());
     a.loss = t.nodes[0].loss;

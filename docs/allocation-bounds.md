@@ -8,8 +8,7 @@ development, 180 held-out), while a synthetic depth-3 fixture (`unlock()` in
 SSE 9 at $K = 3$).
 
 This document provides:
-1. A sharp mathematical characterization of when greedy is globally optimal and
-   when it fails on fixed rooted trees.
+1. A sufficient condition for greedy optimality and a family of counterexamples.
 2. An exact $O(N \log N)$ **Horn (1972) / Sidney (1975) / BFOS** supernode
    condensation algorithm that constructs the exact lower convex hull of the
    discrete optimal loss curve $D_{\le}(r, k)$ for **all** budgets $k$
@@ -59,6 +58,12 @@ $v \in I \setminus \{r\}$ and $\sum_{v \in I} x_v \le K$.
 
 ## 2. Main Theorems
 
+The theorems use exact real arithmetic. A breakpoint here includes any recorded block
+endpoint, even on a straight segment. Budgets beyond the final endpoint also have
+an exact optimum on the flat tail. The implementations use floating point. Rounding
+can change gain order, ties and even the sign of a tiny bound gap. The reported
+checks use tolerances and do not provide rigorous interval enclosures.
+
 ### Theorem 1 (Monotone-Gain Sufficiency)
 
 Suppose $g(v) \le g(\mathrm{parent}(v))$ for every internal edge $(p, v)$ with
@@ -67,7 +72,7 @@ $p, v \in I$. Then for every integer budget $K \ge 0$:
 1. 1-step greedy (with best-prefix retention, or stopping once the maximum
    frontier gain is $\le 0$) attains the global optimum $D_{\le}(r, K)$.
 2. Under ancestor-first tie-breaking, every supernode block produced by
-   condensation has size 1, every integer $K \ge 0$ is a convex-hull breakpoint,
+   condensation has size 1, every integer budget is a block endpoint or on the flat tail,
    and $L_{\mathrm{LB}}(K) = D_{\le}(r, K)$.
 
 **Proof.** Order all internal nodes with $g(v) > 0$ by non-increasing gain
@@ -77,13 +82,14 @@ since $\mathrm{parent}(v) < v$). For any $k \le \min(K, q)$, the prefix
 $S_k^* = \{v_1, \dots, v_k\}$ is ancestor-closed because every ancestor $p$ of
 $v_i$ has $g(p) \ge g(v_i) > 0$ and precedes $v_i$ in the ordering. Because
 $S_k^*$ maximizes $\sum_{v \in S} g(v)$ over *all* subsets of $I$ of size at most
-$K$ (ignoring precedence), it is optimal over ancestor-closed subsets as well.
+$k$ (ignoring precedence), it is optimal at budget $k$. Taking $k = \min(K,q)$
+also solves budget $K$, since additional gains are non-positive.
 At step $t$ of 1-step greedy, every unselected node $u$ has a unique highest
 unselected ancestor $a$ on the current frontier with $g(a) \ge g(u)$ by
 transitivity along the path $a \leadsto u$. Thus the frontier maximum always
 equals the global maximum among remaining unselected nodes, so greedy selects
-the exact prefix $S_{\min(K, q)}^*$ (and best-prefix retention discards any
-subsequent non-positive steps). In condensation, whenever a node $v$ is popped
+a maximizing prefix, equal to $S_{\min(K, q)}^*$ under the same tie rule.
+Best-prefix retention discards subsequent non-positive steps. In condensation, whenever a node $v$ is popped
 at the heap maximum, its parent $p$ has $g(p) \ge g(v)$ and smaller index, so
 $p$ was already popped and selected as a singleton; no merges occur. $\square$
 
@@ -157,8 +163,11 @@ $$\Phi_\lambda(S) - \Phi_\lambda(S_m) = \sum_{v \in S \setminus S_m} (g(v) - \la
   ancestor-closed in $B_j$. When $B_j$ was selected, $\mu_{\mathrm{heap}} = \lambda_j \ge \lambda$,
   so either $B_j \setminus A_j = \emptyset$ or $\bar{g}(B_j \setminus A_j) \ge \lambda_j \ge \lambda$.
   Summing over $j \le m$ gives $\sum_{v \in S_m \setminus S}(g(v) - \lambda) \ge 0$.
-- Immediately after $B_m$ is selected, the active blocks $\mathcal{C}_{\mathrm{rem}}$
-  partition $I \setminus S_m$, each satisfying $\bar{g}(C) \le \lambda_{m+1} \le \lambda$.
+- Consider the heap **just before the next selection**, after any intervening
+  merges, including initial merges when $m=0$. If $m=r$, use the stopping state
+  with an empty heap or non-positive maximum. Merges preserve the union of active
+  blocks. Thus $\mathcal{C}_{\mathrm{rem}}$ still partitions $I \setminus S_m$,
+  and now each $\bar{g}(C) \le \lambda_{m+1} \le \lambda$.
   For every non-empty proper ancestor-closed $A_C \subsetneq C$, the invariant
   gives $\bar{g}(C \setminus A_C) \ge \bar{g}(C)$, which rearranges to
   $\bar{g}(A_C) \le \bar{g}(C) \le \lambda$. Since $S \cap C$ is ancestor-closed
@@ -166,16 +175,19 @@ $$\Phi_\lambda(S) - \Phi_\lambda(S_m) = \sum_{v \in S \setminus S_m} (g(v) - \la
   $\sum_{v \in S \cap C}(g(v) - \lambda) \le 0$.
 
 Therefore $\Phi_\lambda(S) \le \Phi_\lambda(S_m)$, proving (2). At $K = K_m$,
-applying (2) with $\lambda = \lambda_m > 0$ (or $\lambda = 0$ when $m = r$) to
+applying (2) with $\lambda = \lambda_{m+1}$ to
 any ancestor-closed $S$ with $|S| \le K_m$ gives
 $\sum_{v \in S} g(v) \le \sum_{v \in S_m} g(v) - \lambda(K_m - |S|) \le \sum_{v \in S_m} g(v)$,
 so $S_m$ is exactly optimal at $K_m$. For $K \ge K_r$, $\lambda = 0$ shows $S_r$
-maximizes $\sum_{v \in S} g(v)$ unconditionally. Because the precedence polytope
-$\{0 \le x_v \le 1,\; x_v \le x_{\mathrm{parent}(v)}\}$ has a totally unimodular
-network incidence matrix, the LP relaxation matches the Lagrangian dual and the
-piecewise-linear hull through $\{(K_m, \mathrm{Loss}(S_m))\}$ is exact. Finally,
-each internal node enters the heap once and participates in at most one merge
-into a parent, yielding at most $2|I|$ heap pushes and $O(N \log N)$ total work. $\square$
+maximizes $\sum_{v \in S} g(v)$ unconditionally. For a fractional feasible vector $x$,
+each threshold set $\{v:x_v\ge t\}$ for $0<t\le1$ is ancestor-closed. Integrating
+(2) over $t$ extends its supporting-line inequality to $x$. Between successive
+endpoints, mixing their indicator vectors to give total weight $K$ attains this
+line at $\lambda=\lambda_{m+1}$. The last indicator suffices on the flat tail.
+This proves both the LP and convex-hull claims. Each merge or selection reduces
+the active count by one. Including stale entries there are at most $2|I|$ pushes
+and pops each. Linear total list traversal and amortized union-find costs give
+$O(N\log N)$ total time and $O(N)$ space. $\square$
 
 ---
 
@@ -218,31 +230,36 @@ $L_{\mathrm{LB}}(b - 1) = L(r) - (b - 1)M/b$. $\square$
 - *Boundary note ($d \le 2$):* On any depth-2 tree, negative-step-permitting
   `lookahead_allocate(horizon=1, best_prefix=true)` is exact (splitting the root
   exposes all 8 remaining internal nodes without further precedence constraints).
-  Only a positive-gain-only stopping greedy fails at $d = 2$ (when $g(r) < 0$
+  A greedy policy that stops at non-positive gain can fail at $d = 2$ (when $g(r) < 0$
   and a child has gain $M > -g(r)$).
 - *General horizon barrier ($d \ge 3$):* For every tree depth $d \ge 3$, every
-  lookahead horizon $1 \le h \le d - 1$, every $M > 1$, and constants
-  $0 < \eta < \varepsilon / 2 < 1/2$, there exists a depth-$d$ octree with
+  lookahead horizon $1 \le h \le d - 1$, constants $0 < \eta < \varepsilon / 2 < 1/2$,
+  and every $M > \max(1,d\varepsilon)$, there exists a depth-$d$ octree with
   non-negative node losses such that at budget $K = d$:
   1. Exact DP, `gittins_allocate`, and $L_{\mathrm{LB}}(d)$ all achieve exact
      loss $1$.
-  2. Every lookahead policy `lookahead_allocate(horizon=h, best_prefix=true)`
+  2. The gain-per-split bundle rule used by `lookahead_allocate(horizon=h, best_prefix=true)`
      with $1 \le h \le d - 1$ achieves loss $M + 2 - \varepsilon$, giving an
      unbounded suboptimality ratio $M + 2 - \varepsilon \to \infty$ as $M \to \infty$.
+
+The construction describes the mathematical rule for arbitrary depth and horizon.
+The C++ builder limits depth to five and the allocator limits the horizon to 64.
 
 **Proof.** Set all node losses to $0$ except:
 - Root $r$: $L(r) = M + 2 - \eta$.
 - Trap chain $a_1 \to a_2 \to \dots \to a_{d-1}$ (depths $1$ through $d - 1$,
   with leaf child $a_d$ at depth $d$): $L(a_1) = \dots = L(a_{d-1}) = M + 1$
   and $L(a_d) = 0$.
-- Decoy child $b_1$ (sibling of $a_1$ at depth $1$) and one child $b_2$ at depth
-  $2$: $L(b_1) = 1$, $L(b_2) = 1 - \varepsilon$.
+- Decoy child $b_1$ (sibling of $a_1$ at depth $1$) and a chain of
+  descendants through a terminal leaf $b_d$: $L(b_1) = 1$ and
+  $L(b_2) = \dots = L(b_d) = 1 - \varepsilon$. Thus no subsequent split
+  of the decoy can recover its residual loss.
 
 The nonzero gains are $g(r) = -\eta$, $g(a_{d-1}) = M + 1$, and $g(b_1) = \varepsilon$.
 - At $K = d$, splitting $S^* = \{r, a_1, \dots, a_{d-1}\}$ uses $d$ splits and
   achieves loss $L(b_1) = 1$.
 - For $h = 1$: the root is split first ($1$ split, remaining budget $d - 1$),
-  exposing frontier $\{a_1, b_1\}$ with $g(a_1) = 0 < \varepsilon = g(b_1)$.
+  exposing the two relevant frontier nodes $\{a_1, b_1\}$ with $g(a_1) = 0 < \varepsilon = g(b_1)$.
   Greedy commits $b_1$, leaving $d - 2$ splits—insufficient to reach $a_{d-1}$
   (which needs $d - 1$ splits along $a_1 \leadsto a_{d-1}$). Loss is
   $M + 2 - \varepsilon$.
@@ -251,10 +268,12 @@ The nonzero gains are $g(r) = -\eta$, $g(a_{d-1}) = M + 1$, and $g(b_1) = \varep
   (attained by $\{r, b_1\}$ of size $k = 2$), whose per-split score
   $(\varepsilon - \eta)/k$ is uniquely maximized at $k = 2$. Lookahead-$h$
   immediately commits $\{r, b_1\}$, leaving $d - 2$ splits and trapping the
-  solver at loss $M + 2 - \varepsilon$.
+  solver at loss $M + 2 - \varepsilon$. For both cases the decoy prefix beats
+  the unsplit root since $\varepsilon>\eta$. Without the complete trap chain no
+  feasible solution can do better than that prefix, so $S^*$ is optimal.
 - Under Gittins condensation, $a_{d-1}$ merges upward through $a_{d-2}, \dots, a_1$
   to form $\{a_1, \dots, a_{d-1}\}$ with average $(M + 1)/(d - 1) > \varepsilon$
-  (for $M > (d - 1)\varepsilon$), which merges into $r$ to form
+  (since $M>d\varepsilon$), which merges into $r$ to form
   $B_1 = \{r, a_1, \dots, a_{d-1}\}$ of size $d$ and average
   $(M + 1 - \eta)/d > \varepsilon$. Thus $K_1 = d$ is an exact breakpoint and
   `gittins_allocate` selects $S^*$ with loss $1$. $\square$
@@ -280,14 +299,11 @@ executable on all non-monotone trees and development seed 0):
   (`max_block_size` in $\{2, \dots, 6\}$) strictly at floating-point noise-floor
   gains $\le 1.7 \times 10^{-15}$ on nearly planar faces—well beyond the 32 KiB
   split cap ($K \le 113$).
-- **Independent $O(N \log N)$ optimality certification:** All **216 of 216**
-  measured `(case, seed, budget)` combinations land on **exact convex-hull
-  breakpoints** (`is_exact_breakpoint == 1`), and $L_{\mathrm{LB}}(K)$
-  independently certifies greedy optimality to within
-  `max(greedy_best - L_LB) = 1.73e-12` across all **216 / 216** cases without
-  running $O(N K^2)$ exact DP.
+- **Numerical cross-check:** All 216 budgets passed the computed breakpoint
+  test. The maximum observed `greedy_best - L_LB` was `1.73e-12`. The audit
+  compares the hull with stored DP results using $10^{-10}(1+|D|)$ tolerance.
 
-Full per-tree diagnostics and per-budget certificates are saved in
+Per-tree diagnostics and budget comparisons are saved in
 [v1_tree_diagnostics.csv](allocation-bounds/v1_tree_diagnostics.csv) and
 [v1_budget_audit.csv](allocation-bounds/v1_budget_audit.csv).
 
@@ -353,14 +369,14 @@ Key observations:
 - **Pure SSE genuinely fails on real geometry** at depth 5
   (`double_sphere_f12_shifted_d5_mixed`, +8.47% greedy loss penalty, 154
   increasing-gain edges, `max_block_size = 5`), where both `L_LB(113)` and
-  `gittins_allocate` match exact DP identically.
+  `gittins_allocate` agree with DP to the audit tolerance.
 - **Sign-based objectives trigger frequent, large greedy traps** across all three
   analytic shapes (up to +209.1% relative error at depth 4 and +289 extra wrong
   signs at depth 5, defeating even horizon-2 and horizon-4 lookahead on
   `double_sphere_f12_shifted_d5_mixed` where `gittins_allocate` hits exact DP).
-- Every single one of the 1,116 evaluated rows satisfied
+- All 1,116 rows passed the following check within $10^{-9}(1+|D|)$
   $L_{\mathrm{LB}}(K) \le D_{\le}(r, K) \le \mathrm{Loss}(S_{\mathrm{gittins}}) \le L_{\mathrm{LB}}(K) + \mathrm{IntegralityBound}(K)$,
-  with exact equality at every hull breakpoint (211/255 on depth-4 `wrong_sign`,
+  with equality to that tolerance at every computed breakpoint (211/255 on depth-4 `wrong_sign`,
   20/24 on depth-5 `wrong_sign`, 24/24 on depth-5 `sse` and `cvar_excess`).
 
 ---
@@ -388,7 +404,7 @@ Release, `torus` `feature = 0.02`, 4,096 mixed fitting samples; full data in
 | 5 (37,449, 4,681) | 128 KiB (454) | 1.68 [0.80] | 1.16 [0.81] | 10.94 [2.73] | 15.30 [9.03] | 2,104,633 | **13.18x** |
 
 Notice that `compute_convex_hull` is budget-independent: a single ~0.35–0.51 ms
-(depth 4) or ~1.14–1.84 ms (depth 5) pass produces exact lower bounds and exact
+(depth 4) or ~1.14–1.84 ms (depth 5) pass computes numerical lower bounds and
 breakpoint allocations for **every** budget $K \in \{0, \dots, |I|\}$ at once,
 whereas `exact_dp` scales from 113k to 2.10M transitions at depth 5 and
 `greedy_best` (`lookahead_allocate(h=1)`) pays per-step full-tree `selected_loss`
@@ -409,7 +425,8 @@ and DP-table overhead.
   the exact split cap ($K_m < K < K_{m+1}$), `gittins_allocate` is guaranteed
   within $(K - K_m)\lambda_{m+1}$ of optimal and frequently matches exact DP via
   skip-and-pack + greedy remainder, but can still leave a non-zero integrality
-  gap (observed on 23/255 depth-4 and 3/24 depth-5 `wrong_sign` cases).
+  gap. The allocator exceeded DP loss on 23/255 depth-4 and 3/24 depth-5
+  `wrong_sign` cases.
 - **Descriptive timings:** Timing numbers are single-machine measurements on
   Windows x64 / MSVC 19.44 and reflect allocation time only (excluding candidate
   tree construction and fitting sample evaluation).

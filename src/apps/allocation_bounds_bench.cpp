@@ -129,7 +129,7 @@ std::vector<StressCase> build_stress_cases() {
     const Vec3 deep_corner{0.31, -0.29, 0.27};
 
     // 1. Thin-feature sweep at depth 4 across shapes, shifts, and sampling pools.
-    for (const std::string& shape : {"torus", "thin_box", "double_sphere"}) {
+    for (const std::string shape : {"torus", "thin_box", "double_sphere"}) {
         for (double feature : {0.008, 0.012, 0.02, 0.04}) {
             for (int shift_mode = 0; shift_mode < 2; ++shift_mode) {
                 const Vec3 shift = shift_mode == 0 ? zero : off_center;
@@ -148,7 +148,7 @@ std::vector<StressCase> build_stress_cases() {
     }
 
     // 2. Deep-corner shifted thin features at depth 4 and depth 5.
-    for (const std::string& shape : {"torus", "thin_box", "double_sphere"}) {
+    for (const std::string shape : {"torus", "thin_box", "double_sphere"}) {
         cases.push_back(
             {shape + "_f8_corner_d4_near80", shape, 0.008, deep_corner, 4, "near80", 0.8, 1});
         cases.push_back(

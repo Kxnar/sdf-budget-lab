@@ -62,6 +62,19 @@ def exhaustive_depth2_opt(losses: list[float], first_children: list[int], cap: i
 
 
 class AllocationBoundsTests(unittest.TestCase):
+    def test_malformed_trees(self):
+        for node, first_child in [(1, 1), (2, 1), (2, 10), (2, 0), (2, -1), (2, 72)]:
+            with self.subTest(node=node, first_child=first_child):
+                losses, first = make_full_octree(2)
+                first[node] = first_child
+                with self.assertRaises(AssertionError):
+                    compute_convex_hull(losses, first)
+        for loss in [float("nan"), float("inf"), sys.float_info.max]:
+            losses, first = make_full_octree(1)
+            losses[1] = losses[2] = loss
+            with self.assertRaises(AssertionError):
+                analyze_tree_gains(losses, first)
+
     def test_depth_zero_tree(self):
         losses, first = make_full_octree(0)
         losses[0] = 3.5

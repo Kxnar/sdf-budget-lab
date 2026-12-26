@@ -114,16 +114,21 @@ def analyze_tree_gains(
     gains = [0.0] * n
     internal_nodes = 0
     for v in range(n):
+        require(v == 0 or parents[v] != -1, "Disconnected candidate node")
+        require(math.isfinite(losses[v]), "Non-finite candidate loss")
         first = first_children[v]
+        require(type(first) is int, "Invalid child index")
         if not first:
             continue
-        require(first + 8 <= n, "Child index out of range")
+        require(v < first and first + 8 <= n, "Invalid candidate child index")
         internal_nodes += 1
         child_sum = 0.0
         for c in range(8):
+            require(parents[first + c] == -1, "Multiple candidate parents")
             parents[first + c] = v
             child_sum += losses[first + c]
         gains[v] = losses[v] - child_sum
+        require(math.isfinite(gains[v]), "Non-finite candidate gain")
 
     negative_gain_nodes = 0
     increasing_gain_edges = 0
@@ -240,6 +245,7 @@ def compute_convex_hull(losses: list[float], first_children: list[int]) -> Conve
             size = block_count[rep]
             cum_splits += size
             cum_gain += gain
+            require(math.isfinite(losses[0] - cum_gain), "Non-finite hull loss")
             max_block_size = max(max_block_size, size)
             blocks.append(
                 HullBlock(
@@ -257,6 +263,7 @@ def compute_convex_hull(losses: list[float], first_children: list[int]) -> Conve
             p_rep = find_rep(parents[top_node])
             p_top = block_top[p_rep]
             merged_sum = block_sum[p_rep] + block_sum[c_rep]
+            require(math.isfinite(merged_sum), "Non-finite block gain")
             merged_count = block_count[p_rep] + block_count[c_rep]
             merged_head = block_head[p_rep]
             merged_tail = block_tail[c_rep]
