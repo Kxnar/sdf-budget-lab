@@ -195,26 +195,55 @@ CXX=g++ CMAKE_GENERATOR=Ninja python scripts/cpu/compare_revisions.py runs/paire
 See the [matrix](cpu-v1/gcc_history.csv), [raw rounds and load](cpu-v1/gcc_history_rounds.csv)
 and [source and executable hashes](cpu-v1/gcc_history_sources.json).
 
+## Floating-point agreement
+
+For the same field and valid input points, the supported CMake builds require
+bitwise equality between batch distances and a serial loop. The reference
+interpolator rounds each corner product before adding it to the accumulator.
+Explicit FMAs for decoding quantized values and computing dyadic coordinates
+remain intentional. Implicit fusion of the final weight multiplication and
+accumulation can change the rounded result.
+
+Ubuntu 26.04 GCC 15.2.0 has distinct generic amd64 and amd64v3 packages. In
+Release mode the generic compiler passed both tests before the fix. The v3
+compiler enables FMA by default and reproduced the two failures from
+[PR CI](https://github.com/Kxnar/sdf-budget-lab/actions/runs/52018862174).
+The packed single-leaf failure was also present in
+[main CI](https://github.com/Kxnar/sdf-budget-lab/actions/runs/50582663053).
+Before the fix the v3 grid loop contained eight fused multiply-add instructions.
+After the fix it contains none. The tests still compare all bits.
+
+Linking the `sdf_core` CMake target now applies `-ffp-contract=off` to GCC and
+Clang consumers as well as the library, because `interpolate` is inline. When
+compiling callers by hand, use the same option. Keep MSVC's precise floating-point
+mode. The guarantee assumes the default floating-point environment and excludes
+fast-math or overrides that permit reassociation. A fixed seed alone does not
+make different standard libraries generate identical inputs.
+
 ## Matched serial and batch queries on Linux
 
 Use a completed `compare_revisions.py` matrix as input. The example uses a Bash shell,
 GCC, a fresh output directory and an existing lock file. Set `BOOST` to the include
 directory containing `boost/` and `LOCK` to the file shared with other timing jobs.
 The worker is compiled against both libraries so that the baseline needs no batch API.
+Use the same rounding policy on both sides. The archived baseline needs an
+explicit flag on FMA-enabled targets. This controls for rounding when measuring
+batch throughput. It does not retroactively change the historical runs above.
 
 ```bash
 mkdir build-main-src
 git archive 8d19567 CMakeLists.txt src include | tar -x -C build-main-src
 cmake -S build-main-src -B build-main -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
-  -DSDF_WITH_CGAL=OFF -DSDF_BOOST_HEADERS="$BOOST" -DCMAKE_CXX_COMPILER=g++
+  -DCMAKE_CXX_FLAGS=-ffp-contract=off -DSDF_WITH_CGAL=OFF -DSDF_BOOST_HEADERS="$BOOST" \
+  -DCMAKE_CXX_COMPILER=g++
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DSDF_WITH_CGAL=OFF \
   -DSDF_BOOST_HEADERS="$BOOST" -DCMAKE_CXX_COMPILER=g++
 cmake --build build-main --target sdf_compact -j2
-cmake --build build-release --target sdf_compact -j2
-g++ -std=c++17 -O3 -DNDEBUG -Ibuild-main-src/include src/apps/query_benchmark.cpp \
+cmake --build build-release --target sdf_compact sdf_cpu_bench -j2
+g++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Ibuild-main-src/include src/apps/query_benchmark.cpp \
   build-main/libsdf_{compact,core}.a -o build-main/query
-g++ -std=c++17 -O3 -DNDEBUG -Iinclude -DSDF_QUERY_BATCH src/apps/query_benchmark.cpp \
-  build-release/libsdf_{compact,core}.a -o build-release/query
+g++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Iinclude -DSDF_QUERY_BATCH \
+  src/apps/query_benchmark.cpp build-release/libsdf_{compact,core}.a -o build-release/query
 flock "$LOCK" python scripts/cpu/compare_queries.py runs/queries runs/paired-history/results \
   build-main/query build-release/query
 ```
@@ -273,7 +302,7 @@ Batch dispatch lives in a separate translation unit and checks CPU support befor
 using AVX2/FMA. Packed batches use the serial path for custom domains, incomplete
 groups and exceptionally deep trees. No new single-query speedup is claimed.
 
-### Final batch comparison
+### Initial GCC 16.2.1 batch comparison
 
 Two runs of the Linux command above used the same 16 input cells with
 `--study fields`, the worker at `4c097c8`, and separate fresh output directories.
@@ -296,3 +325,50 @@ then −0.36%, while the Vec3 batch saved 40.07% then 39.71%. Order effects rema
 visible even between identical serial implementations. These results cover
 warm throughput on this CPU, with no guarantee for individual calls, other
 hardware, different query distributions or end-to-end application runtime.
+
+### Rerun after the rounding fix
+
+At `0ad771a`, both the Ubuntu 26.04 GCC 15.2.0 amd64v3 build and the Arch
+GCC 16.2.1 generic build passed the original bitwise tests. The table gives
+median paired reductions in warm Vec3 query time against `8d19567` compiled
+with the same rounding rule. This measures the benefit of batching on each
+compiler. It cannot isolate the cost of fixing a previously different answer.
+All four runs are provisional due to shared-host load.
+
+| Compiler and run | Grid | Packed q8 | Packed f32 | One-minute load |
+|---|---:|---:|---:|---:|
+| GCC 15.2.0 v3, first | 66.18% | 40.63% | 39.19% | 16.35–17.69 |
+| GCC 16.2.1, first | 68.10% | 28.91% | 26.81% | 15.52–16.35 |
+| GCC 15.2.0 v3, repeat | 66.49% | 32.10% | 33.70% | 15.32–15.70 |
+| GCC 16.2.1, repeat | 67.86% | 30.19% | 31.55% | 14.74–15.70 |
+
+All 13,824 observations matched the corresponding historical prediction hashes.
+Both batch APIs beat their matched serial controls at the median in all 16 cells
+on both compilers in both runs. The [cell summaries](cpu-v1/contraction_check.csv)
+include median load, hashes, forward and reverse order results, and the number of
+faster pairs out of 12. A negative change in the CSV denotes lower time.
+
+The serial grid and packed objects matched between revisions within each
+compiler. On the 8 KiB torus, f32 serial changes were +19.20% then −7.68% on v3
+and +0.64% then +0.06% on GCC 16.2.1. The corresponding Vec3 batches saved
+22.33% then 29.46% on v3 and 20.68% then 31.25% on GCC 16.2.1. The spread in
+serial controls illustrates why small differences should be treated cautiously.
+
+To reproduce, use the matched build instructions above twice with separate
+build directories. For the Ubuntu v3 compiler use `build-main-v3` and
+`build-fixed` in place of `build-main` and `build-release`. For the generic
+compiler use `build-main-generic` and `build-native`. Run the following instead
+of the last comparison command. Use the same GCC 16.2.1 inputs for both. The
+four-round matrix below prepares the inputs only. Each comparison uses the
+default 12 rounds. Run from Bash with `LOCK` set to the shared file.
+
+```bash
+flock "$LOCK" python scripts/cpu/cpu_bench.py matrix runs/inputs \
+  --exe build-native/sdf_cpu_bench --rounds 4
+for run in 1 2; do
+  flock "$LOCK" python scripts/cpu/compare_queries.py "runs/v3-$run" runs/inputs \
+    build-main-v3/query build-fixed/query --study fields
+  flock "$LOCK" python scripts/cpu/compare_queries.py "runs/generic-$run" runs/inputs \
+    build-main-generic/query build-native/query --study fields
+done
+```
