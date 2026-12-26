@@ -27,6 +27,13 @@ add_library(sdf_core
 )
 target_include_directories(sdf_core PUBLIC include)
 sdf_enable_warnings(sdf_core)
+# The inline interpolator and SIMD paths must round each product before adding it.
+# Apply this to consumers of the headers too, even when FMA is enabled by default.
+# Explicit FMA intrinsics in the quantized decoders are unaffected.
+if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(sdf_core PUBLIC -ffp-contract=off)
+endif()
+
 # Keep batch dispatch portable. Only the SIMD implementation gets ISA-specific flags.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$" AND
    (MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
@@ -38,7 +45,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$" AND
       COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
   else()
     set_source_files_properties(src/core/precision_avx2.cpp PROPERTIES
-      COMPILE_OPTIONS "-mavx2;-mfma;-ffp-contract=off")
+      COMPILE_OPTIONS "-mavx2;-mfma")
   endif()
 endif()
 
