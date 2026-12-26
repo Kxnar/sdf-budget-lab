@@ -20,12 +20,23 @@ add_library(sdf_core
   src/core/metrics.cpp
   src/core/oracle.cpp
   src/core/precision.cpp
+  src/core/precision_avx2.cpp
   src/core/robust.cpp
   src/core/surface.cpp
   src/core/tail.cpp
 )
 target_include_directories(sdf_core PUBLIC include)
 sdf_enable_warnings(sdf_core)
+# Only this file may use AVX2/FMA/BMI2. Callers select it after a runtime CPU check.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
+  if(MSVC)
+    set_source_files_properties(src/core/precision_avx2.cpp PROPERTIES
+      COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(src/core/precision_avx2.cpp PROPERTIES
+      COMPILE_OPTIONS "-mavx2;-mfma;-mbmi2;-ffp-contract=off")
+  endif()
+endif()
 
 if(SDF_WITH_CGAL)
   find_package(CGAL 5.6 REQUIRED)
