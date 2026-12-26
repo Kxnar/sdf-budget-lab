@@ -102,7 +102,7 @@ def identify(exe):
 
 def validate_config(rounds, budget, shape=DEFAULT_SHAPE, feature=DEFAULT_FEATURE):
     require(512 <= budget <= 131072, "Use a byte cap between 512 and 131072")
-    require(4 <= rounds <= 1000 and rounds % 4 == 0, "Use a multiple of four rounds (4–1000)")
+    require(4 <= rounds <= 1000 and rounds % 4 == 0, "Use a multiple of four rounds (4-1000)")
     require(shape in SHAPES, f"Unknown shape: {shape}")
     require(
         math.isfinite(feature) and 0.005 <= feature <= 0.25,
@@ -214,7 +214,7 @@ def summary(rows, rounds, budget, paired, shape=DEFAULT_SHAPE, feature=DEFAULT_F
                 f"{method:<13} {candidate[0]['bytes']:6}  {label_name:<11} {build:>26} {query:>27}"
             )
     if paired:
-        lines.append("Paired % = 100 × (candidate / baseline − 1) per round. Positive is slower.")
+        lines.append("Paired % = 100 * (candidate / baseline - 1) per round. Positive is slower.")
     return "\n".join(lines) + "\n"
 
 

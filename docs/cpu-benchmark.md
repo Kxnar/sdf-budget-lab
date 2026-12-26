@@ -64,6 +64,48 @@ hashes, input hashes and raw observations hash. Adjacent CMake cache flags and t
 checkout are context only, especially for copied binaries. The `report` command checks hashes,
 order and matching results before regenerating the summary without running either binary.
 
+## Rebuild the historical comparison
+
+Use a full Git clone with the three commits below. From the repository root run
+
+```sh
+python scripts/cpu/compare_revisions.py runs/paired-history
+python scripts/cpu/compare_revisions.py runs/paired-native --native
+```
+
+Both commands extract the CMake file, headers and sources from each commit into a fresh
+output directory and build Release with one job. Add `--boost PATH` if CMake cannot
+find the directory containing `boost/`. On a shared machine, pass the same
+`--lock PATH` directory to each comparison. The driver acquires it after both builds
+and releases it even if measurement fails. Each run writes `sources.json` with full
+commit and executable hashes and a `results/matrix_summary.csv` alongside per-cell
+manifests and raw observations.
+
+The first command uses the same multi-shape benchmark from `68ecded` on both sides.
+On `abc5b1d` it removes the two new constructor arguments to use the original
+corner evaluation. No library source is changed. The second command keeps both original
+executables intact and measures their common torus workload. To compare other compatible
+snapshots, specify `--baseline REF --candidate REF`.
+
+### Independent rebuild on 26 December 2026
+
+The first command above gave **64.67% lower packed q8 query time** on KenarAlienware
+(i9-10900K, Windows 11 x64, MSVC 19.44.35228.0 Release, CGAL off). This is the median
+of the 16 paired percentage changes, one per shape and cap. The middle half of the
+reductions was 62.44 to 66.87%, with a range of 59.78 to 68.78%. Each cell had 12 AB/BA rounds.
+All 64 method/cell prediction digests, byte counts and MAEs match the 25 December run.
+Results on other CPUs or compilers may differ.
+
+This machine was shared. Even the unchanged grid varied from -15.79% to +10.99% across
+cells, though its median change was +0.26%. The q8 improvement survived that noise in
+every cell. At the same byte cap q8 still took a median 1.81 times the grid query time.
+These are warm serial query timings on fixed synthetic inputs. They do not measure
+end-to-end runtime or a general improvement in accuracy.
+
+See the [rounds](cpu-v1/rebuild_rounds.csv), [summary with quartiles](cpu-v1/rebuild.csv)
+and [source and binary hashes](cpu-v1/rebuild_sources.json). The command writes these as
+`results/rounds.csv`, `results/matrix_summary.csv` and `sources.json`.
+
 ## Recorded comparison: `abc5b1d` vs `8d19567`
 
 Measured on 25 December 2026 on an Intel Core i9-10900K (`Intel64 Family 6 Model 165 Stepping 5`,

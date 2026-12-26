@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "common
 from script_paths import ROOT
 
 # isort: split
+from compare_revisions import timing_lock
 from cpu_bench import METHODS, SHAPES, schedule, shape_args, summary, validate_config
 from hashing import sha
 
@@ -37,6 +38,14 @@ def observations():
 
 
 class CpuBench(unittest.TestCase):
+    def test_lock_released_after_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shared" / "bench.lock"
+            with self.assertRaisesRegex(ValueError, "measurement failed"), timing_lock(path):
+                self.assertTrue(path.is_dir())
+                raise ValueError("measurement failed")
+            self.assertFalse(path.exists())
+
     def test_balanced_order(self):
         runs = list(schedule(4, True))
         self.assertEqual([side[0] for _, side, _ in runs], list("bccbbccb"))
