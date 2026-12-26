@@ -32,6 +32,13 @@ def timing_lock(path):
         yield
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix" and path.is_file():
+        import fcntl
+
+        with path.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            yield
+        return
     while True:
         try:
             path.mkdir()
@@ -71,7 +78,7 @@ def build_snapshot(folder, ref, boost, native):
         flags.append(f"-DSDF_BOOST_HEADERS={boost.resolve().as_posix()}")
     subprocess.run(["cmake", "-S", src, "-B", build, *flags], check=True)
     subprocess.run(
-        ["cmake", "--build", build, "--config", "Release", "--target", "sdf_cpu_bench", "-j1"],
+        ["cmake", "--build", build, "--config", "Release", "--target", "sdf_cpu_bench", "-j2"],
         check=True,
     )
     name = "sdf_cpu_bench.exe" if os.name == "nt" else "sdf_cpu_bench"
@@ -81,7 +88,16 @@ def build_snapshot(folder, ref, boost, native):
 
 def export_rounds(folder):
     """Keep individual paired timings available without publishing native binary inputs."""
-    columns = ("budget", "round", "side", "method", "build_ms", "query_ns", "predictions_sha256")
+    columns = (
+        "budget",
+        "round",
+        "side",
+        "method",
+        "load1",
+        "build_ms",
+        "query_ns",
+        "predictions_sha256",
+    )
     with (folder / "rounds.csv").open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["shape", *columns])
@@ -101,7 +117,9 @@ def main():
     parser.add_argument("--candidate", default=CANDIDATE)
     parser.add_argument("--native", action="store_true", help="original torus-only executables")
     parser.add_argument("--boost", type=Path, help="include directory containing boost/")
-    parser.add_argument("--lock", type=Path, help="shared timing lock directory")
+    parser.add_argument(
+        "--lock", type=Path, help="shared lock directory or existing POSIX flock file"
+    )
     parser.add_argument("--rounds", type=int, default=12)
     args = parser.parse_args()
     budgets = (8192, 16384, 32768, 65536)

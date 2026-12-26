@@ -141,6 +141,7 @@ def collect(folder, executables, rounds, budget, shape=DEFAULT_SHAPE, feature=DE
                     str(index % len(METHODS)),
                     *extra,
                 ]
+                load1 = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
                 lines = subprocess.check_output(command, cwd=scratch).splitlines()
                 for method, line in zip(methods, lines, strict=True):
                     row = json.loads(line)
@@ -150,7 +151,7 @@ def collect(folder, executables, rounds, budget, shape=DEFAULT_SHAPE, feature=DE
                         path.stat().st_size == QUERY_COUNT * 8,
                         f"Incomplete predictions for {method}",
                     )
-                    row.update(round=index, side=side, predictions_sha256=sha(path))
+                    row.update(round=index, side=side, load1=load1, predictions_sha256=sha(path))
                     print(json.dumps(row, allow_nan=False), file=raw)
                 raw.flush()
     return hashes

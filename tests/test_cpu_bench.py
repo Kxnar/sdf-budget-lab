@@ -46,6 +46,18 @@ class CpuBench(unittest.TestCase):
                 raise ValueError("measurement failed")
             self.assertFalse(path.exists())
 
+    @unittest.skipUnless(os.name == "posix", "flock requires POSIX")
+    def test_existing_lock_file(self):
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bench.lock"
+            with path.open("w") as other:
+                with timing_lock(path), self.assertRaises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertTrue(path.is_file())
+
     def test_balanced_order(self):
         runs = list(schedule(4, True))
         self.assertEqual([side[0] for _, side, _ in runs], list("bccbbccb"))

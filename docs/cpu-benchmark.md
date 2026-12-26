@@ -74,12 +74,13 @@ python scripts/cpu/compare_revisions.py runs/paired-native --native
 ```
 
 Both commands extract the CMake file, headers and sources from each commit into a fresh
-output directory and build Release with one job. Add `--boost PATH` if CMake cannot
+output directory and build Release with two jobs. Add `--boost PATH` if CMake cannot
 find the directory containing `boost/`. On a shared machine, pass the same
-`--lock PATH` directory to each comparison. The driver acquires it after both builds
+`--lock PATH` directory to each comparison, or use a pre-existing POSIX lock file for flock.
+The driver acquires it after both builds
 and releases it even if measurement fails. Each run writes `sources.json` with full
 commit and executable hashes and a `results/matrix_summary.csv` alongside per-cell
-manifests and raw observations.
+manifests and raw observations. Where available, load1 records one-minute load before each worker.
 
 The first command uses the same multi-shape benchmark from `68ecded` on both sides.
 On `abc5b1d` it removes the two new constructor arguments to use the original
