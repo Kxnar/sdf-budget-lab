@@ -74,6 +74,8 @@ endfunction()
 
 sdf_benchmark(sdf_bench benchmark.cpp)
 sdf_executable(sdf_demo_export src/apps/demo_export.cpp sdf_core)
+target_compile_definitions(sdf_demo_export PRIVATE
+  SDF_TOOLCHAIN="${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 sdf_benchmark(sdf_cpu_bench cpu_benchmark.cpp)
 target_compile_definitions(sdf_cpu_bench PRIVATE
   SDF_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"

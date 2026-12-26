@@ -40,6 +40,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
         env:
           SDF_COMPACT_TESTS_EXE: ${{ github.workspace }}/build/sdf_compact_tests
+          SDF_DEMO_EXPORT_EXE: ${{ github.workspace }}/build/sdf_demo_export
           SDF_CPU_BENCH_EXE: ${{ github.workspace }}/build/sdf_cpu_bench
           SDF_GENERALIZATION_BENCH_EXE: ${{ github.workspace }}/build/sdf_generalization_bench
       - run: python3 scripts/tail/tail_run.py runs/tail-smoke --exe build/sdf_tail_bench --stage evaluation --grid 9 --smoke

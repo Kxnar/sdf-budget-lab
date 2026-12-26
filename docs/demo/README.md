@@ -39,8 +39,9 @@ SDF_DEMO_EXPORT_EXE="$PWD/build/sdf_demo_export" \
     python -m unittest discover -s tests -p test_demo.py
 ```
 
-The test checks the saved cells and probes, regenerates all fields and compares the grid and
-adaptive results with `sdf_bench`. For the optional offline interaction test, use Node.js with
+The test checks coverage and probe counts for both saved and regenerated fields. On the
+fixture toolchain it also checks the export byte for byte. On every platform it compares the
+regenerated grid and adaptive metrics and slices with the same build of `sdf_bench`. For the optional offline interaction test, use Node.js with
 Playwright and Chromium available. Set `CHROMIUM` to use a specific executable.
 
 ```sh
