@@ -450,8 +450,6 @@ void check_kernels(const PrecisionTree& tree, const PrecisionAllocation& a,
                    const std::vector<Vec3>& points) {
     const PackedField field(tree, a);
     const Box box = tree.spatial.domain;
-    const auto* data = field.data();
-    const auto cpu = detail::cpu_features();
     std::vector<double> expected;
     Samples samples;
     for (const auto& p : points) {
@@ -459,14 +457,6 @@ void check_kernels(const PrecisionTree& tree, const PrecisionAllocation& a,
         expected.push_back(value);
         samples.push_back({p, 0});
         check(same_bits(field.query(p), value), "Dispatched query bits");
-        check(same_bits(detail::packed_query_scalar(box, data, p), value), "Scalar kernel bits");
-        check(same_bits(detail::packed_query_sse2(box, data, p), value), "SSE2 kernel bits");
-        if (cpu.avx2_fma && cpu.bmi2) {
-            check(same_bits(detail::packed_query_avx2_fma(box, data, p), value),
-                  "AVX2 kernel bits");
-            check(same_bits(detail::packed_query_avx2_fma_bmi2(box, data, p), value),
-                  "AVX2/BMI2 kernel bits");
-        }
     }
     const double sentinel = -12345.5;
     auto matches = [&](const std::vector<double>& out, std::size_t first, std::size_t count) {
@@ -481,9 +471,6 @@ void check_kernels(const PrecisionTree& tree, const PrecisionAllocation& a,
             std::vector<double> out(count + 1, sentinel);
             field.query_batch(points.data() + first, out.data(), count);
             check(matches(out, first, count), "Batched query bits");
-            std::fill(out.begin(), out.end(), sentinel);
-            detail::packed_query_batch_scalar(box, data, points.data() + first, out.data(), count);
-            check(matches(out, first, count), "Portable batched query bits");
             const auto begin = samples.begin() + static_cast<std::ptrdiff_t>(first);
             std::fill(out.begin(), out.end(), sentinel);
             field.query_batch(Samples(begin, begin + static_cast<std::ptrdiff_t>(count)),

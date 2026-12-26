@@ -1,5 +1,4 @@
-#include "sdf/field.hpp"
-#include "sdf/precision.hpp"
+#include "query_batch.hpp"
 #include <cstring>
 
 #if defined(_MSC_VER)
@@ -8,12 +7,7 @@
 #pragma STDC FP_CONTRACT OFF
 #endif
 
-#if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX2__)
 #include <immintrin.h>
-#define SDF_HAS_AVX2_TU 1
-#else
-#define SDF_HAS_AVX2_TU 0
-#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #define SDF_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -24,7 +18,6 @@
 #endif
 
 namespace sdf::detail {
-#if SDF_HAS_AVX2_TU
 namespace {
 template <class T> inline T read_unaligned(const unsigned char* p) {
     T x;
@@ -39,23 +32,6 @@ constexpr std::uint32_t kCellMask[11] = {
 constexpr double kInvWidth[11] = {
     0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
 };
-
-inline std::uint32_t spread_bits_10(std::uint32_t x) {
-    x = (x | (x << 16)) & 0x030000FFu;
-    x = (x | (x << 8)) & 0x0300F00Fu;
-    x = (x | (x << 4)) & 0x030C30C3u;
-    x = (x | (x << 2)) & 0x09249249u;
-    return x;
-}
-
-template <bool UseBmi2>
-inline std::uint32_t encode_morton_10(std::uint32_t ix, std::uint32_t iy, std::uint32_t iz) {
-    if constexpr (UseBmi2) {
-        return _pdep_u32(ix, 0x09249249u) | _pdep_u32(iy, 0x12492492u) | _pdep_u32(iz, 0x24924924u);
-    } else {
-        return spread_bits_10(ix) | (spread_bits_10(iy) << 1) | (spread_bits_10(iz) << 2);
-    }
-}
 
 inline __m256 decode_leaf_f32(const unsigned char* base, std::uint32_t descriptor) {
     const unsigned char* const leaf = base + (descriptor & ~3u);
@@ -114,40 +90,6 @@ inline __m256 decode_leaf_f32(const unsigned char* base, std::uint32_t descripto
     const __m128 f03 = _mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q03, voff));
     const __m128 f47 = _mm256_cvtpd_ps(_mm256_fmadd_pd(vscale, q47, voff));
     return _mm256_insertf128_ps(_mm256_castps128_ps256(f03), f47, 1);
-}
-
-inline double trilinear_single(__m256 corners_f32, __m256d uvw) {
-    const __m256d d03 = _mm256_cvtps_pd(_mm256_castps256_ps128(corners_f32));
-    const __m256d d47 = _mm256_cvtps_pd(_mm256_extractf128_ps(corners_f32, 1));
-    const __m256d one_minus = _mm256_sub_pd(_mm256_set1_pd(1.0), uvw);
-    const __m128d uv = _mm256_castpd256_pd128(uvw);
-    const __m128d one_minus_uv = _mm256_castpd256_pd128(one_minus);
-    const __m128d wx2 = _mm_unpacklo_pd(one_minus_uv, uv);
-    const __m256d wx4 = _mm256_insertf128_pd(_mm256_castpd128_pd256(wx2), wx2, 1);
-    const __m256d wy4 =
-        _mm256_insertf128_pd(_mm256_castpd128_pd256(_mm_unpackhi_pd(one_minus_uv, one_minus_uv)),
-                             _mm_unpackhi_pd(uv, uv), 1);
-    const __m256d wz0 = _mm256_permute4x64_pd(one_minus, 0xAA);
-    const __m256d wz1 = _mm256_permute4x64_pd(uvw, 0xAA);
-
-    const __m256d t03 = _mm256_mul_pd(_mm256_mul_pd(_mm256_mul_pd(d03, wx4), wy4), wz0);
-    const __m256d t47 = _mm256_mul_pd(_mm256_mul_pd(_mm256_mul_pd(d47, wx4), wy4), wz1);
-
-    const __m128d t01 = _mm256_castpd256_pd128(t03);
-    const __m128d t23 = _mm256_extractf128_pd(t03, 1);
-    const __m128d t45 = _mm256_castpd256_pd128(t47);
-    const __m128d t67 = _mm256_extractf128_pd(t47, 1);
-
-    double value = 0.0;
-    value += _mm_cvtsd_f64(t01);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t01, t01));
-    value += _mm_cvtsd_f64(t23);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t23, t23));
-    value += _mm_cvtsd_f64(t45);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t45, t45));
-    value += _mm_cvtsd_f64(t67);
-    value += _mm_cvtsd_f64(_mm_unpackhi_pd(t67, t67));
-    return value;
 }
 
 inline __m256d trilinear_4wide(__m256 f0, __m256 f1, __m256 f2, __m256 f3, __m256d u, __m256d v,
@@ -221,100 +163,6 @@ inline bool is_unit_cube(const Box& domain) {
            domain.hi.x == 1.0 && domain.hi.y == 1.0 && domain.hi.z == 1.0;
 }
 
-template <bool UseBmi2>
-double packed_query_impl(const Box& domain, const unsigned char* base, const Vec3& p) {
-    const __m128d pxy = _mm_loadu_pd(&p.x);
-    const __m128d pz0 = _mm_load_sd(&p.z);
-    const __m256d pv = _mm256_insertf128_pd(_mm256_castpd128_pd256(pxy), pz0, 1);
-
-    std::uint32_t desc = read_unaligned<std::uint32_t>(base);
-    __m256d uvw;
-    if (SDF_LIKELY(is_unit_cube(domain))) {
-        const __m256d abs_mask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFFFFFFFFFFFFFFLL));
-        const __m256d in =
-            _mm256_cmp_pd(_mm256_and_pd(pv, abs_mask), _mm256_set1_pd(1.0), _CMP_LE_OQ);
-        if (SDF_UNLIKELY(_mm256_movemask_pd(in) != 15)) {
-            throw_packed_out_of_range();
-        }
-        const __m256d scaled = _mm256_mul_pd(pv, _mm256_set1_pd(512.0));
-        const __m256d floored = _mm256_floor_pd(scaled);
-        const __m128i qi = _mm_min_epi32(
-            _mm_add_epi32(_mm256_cvtpd_epi32(floored), _mm_set1_epi32(512)), _mm_set1_epi32(1023));
-        const std::uint64_t ixy = static_cast<std::uint64_t>(_mm_cvtsi128_si64(qi));
-        const std::uint32_t ix = static_cast<std::uint32_t>(ixy);
-        const std::uint32_t iy = static_cast<std::uint32_t>(ixy >> 32);
-        const std::uint32_t iz = static_cast<std::uint32_t>(_mm_extract_epi32(qi, 2));
-        const std::uint32_t morton = encode_morton_10<UseBmi2>(ix, iy, iz);
-
-        unsigned depth = 0;
-        auto step_branchless = [&](unsigned shift) {
-            const bool br = (desc & 3u) == 0u;
-            const std::uint32_t off = br ? (desc + ((morton >> shift) & 28u)) : 0u;
-            const std::uint32_t next_desc = read_unaligned<std::uint32_t>(base + off);
-            desc = br ? next_desc : desc;
-            depth += br ? 1u : 0u;
-        };
-        step_branchless(25);
-        step_branchless(22);
-        step_branchless(19);
-        step_branchless(16);
-
-        if (SDF_UNLIKELY((desc & 3u) == 0u)) {
-            std::uint32_t m_rem = morton << 14;
-            while ((desc & 3u) == 0u && depth < 10u) {
-                const std::uint32_t off4 = (m_rem >> 27) & 28u;
-                desc = read_unaligned<std::uint32_t>(base + desc + off4);
-                m_rem <<= 3;
-                ++depth;
-            }
-            if (SDF_UNLIKELY((desc & 3u) == 0u)) {
-                __m256d lo = _mm256_fmadd_pd(_mm256_cvtepi32_pd(qi), _mm256_set1_pd(1.0 / 512.0),
-                                             _mm256_set1_pd(-1.0));
-                __m256d step = _mm256_set1_pd(1.0 / 1024.0);
-                __m256d inv_w = _mm256_set1_pd(512.0);
-                const __m256d half = _mm256_set1_pd(0.5);
-                while ((desc & 3u) == 0u) {
-                    const __m256d mid = _mm256_add_pd(lo, step);
-                    const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
-                    const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
-                    lo = _mm256_blendv_pd(lo, mid, mask);
-                    step = _mm256_mul_pd(step, half);
-                    inv_w = _mm256_add_pd(inv_w, inv_w);
-                    desc = read_unaligned<std::uint32_t>(base + desc + 4u * oct);
-                }
-                uvw = _mm256_mul_pd(_mm256_sub_pd(pv, lo), inv_w);
-                return trilinear_single(decode_leaf_f32(base, desc), uvw);
-            }
-        }
-
-        const __m128i masked_qi =
-            _mm_and_si128(qi, _mm_set1_epi32(static_cast<int>(kCellMask[depth])));
-        const __m256d lo = _mm256_fmadd_pd(_mm256_cvtepi32_pd(masked_qi),
-                                           _mm256_set1_pd(1.0 / 512.0), _mm256_set1_pd(-1.0));
-        uvw = _mm256_mul_pd(_mm256_sub_pd(pv, lo), _mm256_set1_pd(kInvWidth[depth]));
-    } else {
-        __m256d lo = _mm256_setr_pd(domain.lo.x, domain.lo.y, domain.lo.z, 0.0);
-        __m256d hi = _mm256_setr_pd(domain.hi.x, domain.hi.y, domain.hi.z, 1.0);
-        const __m256d in =
-            _mm256_and_pd(_mm256_cmp_pd(lo, pv, _CMP_LE_OQ), _mm256_cmp_pd(pv, hi, _CMP_LE_OQ));
-        if (SDF_UNLIKELY((_mm256_movemask_pd(in) & 7) != 7)) {
-            throw_packed_out_of_range();
-        }
-        const __m256d half = _mm256_set1_pd(0.5);
-        while ((desc & 3u) == 0u) {
-            const __m256d mid = _mm256_mul_pd(_mm256_add_pd(lo, hi), half);
-            const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
-            const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
-            lo = _mm256_blendv_pd(lo, mid, mask);
-            hi = _mm256_blendv_pd(mid, hi, mask);
-            desc = read_unaligned<std::uint32_t>(base + desc + 4u * oct);
-        }
-        uvw = _mm256_div_pd(_mm256_sub_pd(pv, lo), _mm256_sub_pd(hi, lo));
-    }
-
-    return trilinear_single(decode_leaf_f32(base, desc), uvw);
-}
-
 struct Vec3PtrAccessor {
     const Vec3* data;
 
@@ -360,24 +208,15 @@ inline __m128i quantize_4_coords(__m256d v) {
 }
 
 inline void morton_4_from_q(__m128i ix, __m128i iy, __m128i iz, std::uint32_t out_m[4]) {
-    const std::uint64_t x01 = static_cast<std::uint64_t>(_mm_cvtsi128_si64(ix));
-    const std::uint64_t x23 = static_cast<std::uint64_t>(_mm_extract_epi64(ix, 1));
-    const std::uint64_t y01 = static_cast<std::uint64_t>(_mm_cvtsi128_si64(iy));
-    const std::uint64_t y23 = static_cast<std::uint64_t>(_mm_extract_epi64(iy, 1));
-    const std::uint64_t z01 = static_cast<std::uint64_t>(_mm_cvtsi128_si64(iz));
-    const std::uint64_t z23 = static_cast<std::uint64_t>(_mm_extract_epi64(iz, 1));
-    out_m[0] =
-        encode_morton_10<true>(static_cast<std::uint32_t>(x01), static_cast<std::uint32_t>(y01),
-                               static_cast<std::uint32_t>(z01));
-    out_m[1] = encode_morton_10<true>(static_cast<std::uint32_t>(x01 >> 32),
-                                      static_cast<std::uint32_t>(y01 >> 32),
-                                      static_cast<std::uint32_t>(z01 >> 32));
-    out_m[2] =
-        encode_morton_10<true>(static_cast<std::uint32_t>(x23), static_cast<std::uint32_t>(y23),
-                               static_cast<std::uint32_t>(z23));
-    out_m[3] = encode_morton_10<true>(static_cast<std::uint32_t>(x23 >> 32),
-                                      static_cast<std::uint32_t>(y23 >> 32),
-                                      static_cast<std::uint32_t>(z23 >> 32));
+    // Spread the ten bits in each lane independently, then interleave x, y and z.
+    auto spread = [](__m128i x) {
+        x = _mm_and_si128(_mm_or_si128(x, _mm_slli_epi32(x, 16)), _mm_set1_epi32(0x030000FF));
+        x = _mm_and_si128(_mm_or_si128(x, _mm_slli_epi32(x, 8)), _mm_set1_epi32(0x0300F00F));
+        x = _mm_and_si128(_mm_or_si128(x, _mm_slli_epi32(x, 4)), _mm_set1_epi32(0x030C30C3));
+        return _mm_and_si128(_mm_or_si128(x, _mm_slli_epi32(x, 2)), _mm_set1_epi32(0x09249249));
+    };
+    const auto yz = _mm_or_si128(_mm_slli_epi32(spread(iy), 1), _mm_slli_epi32(spread(iz), 2));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(out_m), _mm_or_si128(spread(ix), yz));
 }
 
 inline __m256d eval_4_group(const unsigned char* base, const std::uint32_t d[4],
@@ -408,18 +247,19 @@ inline __m256d eval_4_group(const unsigned char* base, const std::uint32_t d[4],
 }
 
 template <class Accessor>
-void packed_query_batch_impl(const Box& domain, const unsigned char* base, Accessor pts,
-                             double* out, std::size_t count) {
+void packed_query_batch_impl(const PackedField& field, const Box& domain, Accessor pts, double* out,
+                             std::size_t count) {
     if (count == 0) {
         return;
     }
     if (SDF_UNLIKELY(!is_unit_cube(domain))) {
         for (std::size_t i = 0; i < count; ++i) {
-            out[i] = packed_query_impl<true>(domain, base, pts[i]);
+            out[i] = field.query(pts[i]);
         }
         return;
     }
 
+    const auto* base = field.data();
     const std::uint32_t root_desc = read_unaligned<std::uint32_t>(base);
     const __m256d abs_mask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFFFFFFFFFFFFFFLL));
     const __m256d one = _mm256_set1_pd(1.0);
@@ -440,7 +280,7 @@ void packed_query_batch_impl(const Box& domain, const unsigned char* base, Acces
             _mm256_cmp_pd(_mm256_and_pd(pzB, abs_mask), one, _CMP_LE_OQ));
         if (SDF_UNLIKELY(_mm256_movemask_pd(_mm256_and_pd(inA, inB)) != 15)) {
             for (std::size_t k = 0; k < 8; ++k) {
-                out[i + k] = packed_query_impl<true>(domain, base, pts[i + k]);
+                out[i + k] = field.query(pts[i + k]);
             }
             continue;
         }
@@ -493,7 +333,7 @@ void packed_query_batch_impl(const Box& domain, const unsigned char* base, Acces
             }
             if (SDF_UNLIKELY(exceeded_10)) {
                 for (std::size_t k = 0; k < 8; ++k) {
-                    out[i + k] = packed_query_impl<true>(domain, base, pts[i + k]);
+                    out[i + k] = field.query(pts[i + k]);
                 }
                 continue;
             }
@@ -505,64 +345,8 @@ void packed_query_batch_impl(const Box& domain, const unsigned char* base, Acces
         _mm256_storeu_pd(out + i + 4, resB);
     }
 
-    if (i + 4 <= count) {
-        __m256d pxA, pyA, pzA;
-        load_4_points(pts, i, pxA, pyA, pzA);
-        const __m256d inA = _mm256_and_pd(
-            _mm256_and_pd(_mm256_cmp_pd(_mm256_and_pd(pxA, abs_mask), one, _CMP_LE_OQ),
-                          _mm256_cmp_pd(_mm256_and_pd(pyA, abs_mask), one, _CMP_LE_OQ)),
-            _mm256_cmp_pd(_mm256_and_pd(pzA, abs_mask), one, _CMP_LE_OQ));
-        if (SDF_UNLIKELY(_mm256_movemask_pd(inA) != 15)) {
-            for (std::size_t k = 0; k < 4; ++k) {
-                out[i + k] = packed_query_impl<true>(domain, base, pts[i + k]);
-            }
-        } else {
-            const __m128i ixA = quantize_4_coords(pxA);
-            const __m128i iyA = quantize_4_coords(pyA);
-            const __m128i izA = quantize_4_coords(pzA);
-            std::uint32_t m[4];
-            morton_4_from_q(ixA, iyA, izA, m);
-            std::uint32_t d[4] = {root_desc, root_desc, root_desc, root_desc};
-            unsigned dep[4] = {0, 0, 0, 0};
-            constexpr unsigned kShifts[4] = {25u, 22u, 19u, 16u};
-            for (unsigned level = 0; level < 4; ++level) {
-                const unsigned shift = kShifts[level];
-                for (unsigned k = 0; k < 4; ++k) {
-                    const bool br = (d[k] & 3u) == 0u;
-                    const std::uint32_t off = br ? (d[k] + ((m[k] >> shift) & 28u)) : 0u;
-                    const std::uint32_t nd = read_unaligned<std::uint32_t>(base + off);
-                    d[k] = br ? nd : d[k];
-                    dep[k] += br ? 1u : 0u;
-                }
-            }
-            bool exceeded_10 = false;
-            for (unsigned k = 0; k < 4; ++k) {
-                if (SDF_UNLIKELY((d[k] & 3u) == 0u)) {
-                    std::uint32_t m_rem = m[k] << 14;
-                    while ((d[k] & 3u) == 0u && dep[k] < 10u) {
-                        const std::uint32_t off4 = (m_rem >> 27) & 28u;
-                        d[k] = read_unaligned<std::uint32_t>(base + d[k] + off4);
-                        m_rem <<= 3;
-                        ++dep[k];
-                    }
-                    if ((d[k] & 3u) == 0u) {
-                        exceeded_10 = true;
-                    }
-                }
-            }
-            if (SDF_UNLIKELY(exceeded_10)) {
-                for (std::size_t k = 0; k < 4; ++k) {
-                    out[i + k] = packed_query_impl<true>(domain, base, pts[i + k]);
-                }
-            } else {
-                _mm256_storeu_pd(out + i, eval_4_group(base, d, dep, pxA, pyA, pzA, ixA, iyA, izA));
-            }
-        }
-        i += 4;
-    }
-
     for (; i < count; ++i) {
-        out[i] = packed_query_impl<true>(domain, base, pts[i]);
+        out[i] = field.query(pts[i]);
     }
 }
 
@@ -579,11 +363,13 @@ inline __m256 load_grid_cell_f32(const float* values, std::size_t idx, std::size
 }
 
 template <class Accessor>
-void grid_query_batch_impl(const Box& domain, std::size_t n, const float* values, Accessor pts,
-                           double* out, std::size_t count) {
+void grid_query_batch_impl(const UniformGrid& field, const Box& domain, Accessor pts, double* out,
+                           std::size_t count) {
     if (count == 0) {
         return;
     }
+    const auto n = field.resolution();
+    const auto* values = field.data();
     const __m256d lo_x = _mm256_set1_pd(domain.lo.x);
     const __m256d lo_y = _mm256_set1_pd(domain.lo.y);
     const __m256d lo_z = _mm256_set1_pd(domain.lo.z);
@@ -614,8 +400,9 @@ void grid_query_batch_impl(const Box& domain, std::size_t n, const float* values
             _mm256_and_pd(_mm256_cmp_pd(lo_z, pz, _CMP_LE_OQ), _mm256_cmp_pd(pz, hi_z, _CMP_LE_OQ));
         if (SDF_UNLIKELY(_mm256_movemask_pd(_mm256_and_pd(_mm256_and_pd(in_x, in_y), in_z)) !=
                          15)) {
-            Vec3 tmp[4] = {pts[i], pts[i + 1], pts[i + 2], pts[i + 3]};
-            grid_query_batch_scalar(domain, n, values, tmp, out + i, 4);
+            for (std::size_t k = 0; k < 4; ++k) {
+                out[i + k] = field.query(pts[i + k]);
+            }
             continue;
         }
 
@@ -665,70 +452,29 @@ void grid_query_batch_impl(const Box& domain, std::size_t n, const float* values
     }
 
     for (; i < count; ++i) {
-        const Vec3 p = pts[i];
-        grid_query_batch_scalar(domain, n, values, &p, out + i, 1);
+        out[i] = field.query(pts[i]);
     }
 }
 } // namespace
 
-double packed_query_avx2_fma(const Box& domain, const unsigned char* base, const Vec3& p) {
-    return packed_query_impl<false>(domain, base, p);
+void query_batch_avx2(const PackedField& field, const Box& domain, const Vec3* points, double* out,
+                      std::size_t count) {
+    packed_query_batch_impl(field, domain, Vec3PtrAccessor{points}, out, count);
 }
 
-double packed_query_avx2_fma_bmi2(const Box& domain, const unsigned char* base, const Vec3& p) {
-    return packed_query_impl<true>(domain, base, p);
+void query_batch_avx2(const PackedField& field, const Box& domain, const Sample* points,
+                      double* out, std::size_t count) {
+    packed_query_batch_impl(field, domain, SamplePtrAccessor{points}, out, count);
 }
 
-void packed_query_batch_avx2(const Box& domain, const unsigned char* base, const Vec3* points,
-                             double* out, std::size_t count) {
-    packed_query_batch_impl(domain, base, Vec3PtrAccessor{points}, out, count);
+void query_batch_avx2(const UniformGrid& field, const Box& domain, const Vec3* points, double* out,
+                      std::size_t count) {
+    grid_query_batch_impl(field, domain, Vec3PtrAccessor{points}, out, count);
 }
 
-void packed_query_batch_samples_avx2(const Box& domain, const unsigned char* base,
-                                     const Sample* samples, double* out, std::size_t count) {
-    packed_query_batch_impl(domain, base, SamplePtrAccessor{samples}, out, count);
+void query_batch_avx2(const UniformGrid& field, const Box& domain, const Sample* points,
+                      double* out, std::size_t count) {
+    grid_query_batch_impl(field, domain, SamplePtrAccessor{points}, out, count);
 }
 
-void grid_query_batch_avx2(const Box& domain, std::size_t n, const float* values,
-                           const Vec3* points, double* out, std::size_t count) {
-    grid_query_batch_impl(domain, n, values, Vec3PtrAccessor{points}, out, count);
-}
-
-void grid_query_batch_samples_avx2(const Box& domain, std::size_t n, const float* values,
-                                   const Sample* samples, double* out, std::size_t count) {
-    grid_query_batch_impl(domain, n, values, SamplePtrAccessor{samples}, out, count);
-}
-#else
-double packed_query_avx2_fma(const Box& domain, const unsigned char* base, const Vec3& p) {
-    return packed_query_scalar(domain, base, p);
-}
-
-double packed_query_avx2_fma_bmi2(const Box& domain, const unsigned char* base, const Vec3& p) {
-    return packed_query_scalar(domain, base, p);
-}
-
-void packed_query_batch_avx2(const Box& domain, const unsigned char* base, const Vec3* points,
-                             double* out, std::size_t count) {
-    packed_query_batch_scalar(domain, base, points, out, count);
-}
-
-void packed_query_batch_samples_avx2(const Box& domain, const unsigned char* base,
-                                     const Sample* samples, double* out, std::size_t count) {
-    for (std::size_t i = 0; i < count; ++i) {
-        out[i] = packed_query_scalar(domain, base, samples[i].point);
-    }
-}
-
-void grid_query_batch_avx2(const Box& domain, std::size_t n, const float* values,
-                           const Vec3* points, double* out, std::size_t count) {
-    grid_query_batch_scalar(domain, n, values, points, out, count);
-}
-
-void grid_query_batch_samples_avx2(const Box& domain, std::size_t n, const float* values,
-                                   const Sample* samples, double* out, std::size_t count) {
-    for (std::size_t i = 0; i < count; ++i) {
-        grid_query_batch_scalar(domain, n, values, &samples[i].point, out + i, 1);
-    }
-}
-#endif
 } // namespace sdf::detail

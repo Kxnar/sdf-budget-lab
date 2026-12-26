@@ -229,10 +229,6 @@ inline IVec sub_exact_vec(Vec3 a, Vec3 b) {
     return {sub_exact(a.x, b.x), sub_exact(a.y, b.y), sub_exact(a.z, b.z)};
 }
 
-inline IVec operator-(IVec a, IVec b) {
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-
 inline IVec cross_interval(IVec a, IVec b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }

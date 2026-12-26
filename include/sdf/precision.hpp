@@ -62,6 +62,8 @@ class PackedField {
     PackedField(const Distance& oracle, unsigned depth, Encoding encoding,
                 std::size_t& oracle_calls, Box domain = {});
     double query(Vec3 p) const;
+    // Write one distance per input in order. Input and output must not overlap.
+    // An out-of-domain point throws as in query(), possibly after a partial write.
     void query_batch(const Vec3* points, double* out, std::size_t count) const;
     void query_batch(const Samples& samples, double* out) const;
 
@@ -98,26 +100,4 @@ class PrecisionDP {
                 Encoding fixed = Encoding::branch);
     PrecisionAllocation allocate(std::size_t bytes) const;
 };
-
-namespace detail {
-struct CpuFeatures {
-    bool avx2_fma = false;
-    bool bmi2 = false;
-};
-
-CpuFeatures cpu_features();
-// Defined in a portable TU: constructing the exception inside the AVX2 TU would emit
-// AVX-encoded copies of inline std::exception members that the linker may share.
-[[noreturn]] void throw_packed_out_of_range();
-double packed_query_scalar(const Box& domain, const unsigned char* base, const Vec3& p);
-double packed_query_sse2(const Box& domain, const unsigned char* base, const Vec3& p);
-double packed_query_avx2_fma(const Box& domain, const unsigned char* base, const Vec3& p);
-double packed_query_avx2_fma_bmi2(const Box& domain, const unsigned char* base, const Vec3& p);
-void packed_query_batch_scalar(const Box& domain, const unsigned char* base, const Vec3* points,
-                               double* out, std::size_t count);
-void packed_query_batch_avx2(const Box& domain, const unsigned char* base, const Vec3* points,
-                             double* out, std::size_t count);
-void packed_query_batch_samples_avx2(const Box& domain, const unsigned char* base,
-                                     const Sample* samples, double* out, std::size_t count);
-} // namespace detail
 } // namespace sdf

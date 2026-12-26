@@ -14,6 +14,8 @@ class UniformGrid {
   public:
     UniformGrid(const Distance& reference, std::size_t budget, Box domain = {});
     double query(Vec3 p) const;
+    // Write one distance per input in order. Input and output must not overlap.
+    // An out-of-domain point throws as in query(), possibly after a partial write.
     void query_batch(const Vec3* points, double* out, std::size_t count) const;
     void query_batch(const Samples& samples, double* out) const;
 
@@ -67,13 +69,4 @@ class AdaptiveField {
 
     std::vector<Box> leaves() const;
 };
-
-namespace detail {
-void grid_query_batch_scalar(const Box& domain, std::size_t n, const float* values,
-                             const Vec3* points, double* out, std::size_t count);
-void grid_query_batch_avx2(const Box& domain, std::size_t n, const float* values,
-                           const Vec3* points, double* out, std::size_t count);
-void grid_query_batch_samples_avx2(const Box& domain, std::size_t n, const float* values,
-                                   const Sample* samples, double* out, std::size_t count);
-} // namespace detail
 } // namespace sdf

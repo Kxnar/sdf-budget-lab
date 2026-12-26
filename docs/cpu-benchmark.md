@@ -233,3 +233,42 @@ is imposed on that mesh. These checks cover signed point distance, excluding ray
 `summary.csv` reports median paired percentage changes, including separate medians for
 each order. Negative values mean lower elapsed time. Use `--study fields` or
 `--study compact` for a subset and `--serial-only` for two serial builds.
+
+### Compact traversal and rejected changes
+
+The Ryzen 7 5700U run used the GCC settings above and a single
+[2,048-triangle torus](../fixtures/torus.off). Changing compact traversal and
+vertex decoding reduced signed point-query time by **82.70%** at the median of
+the five paired codec medians. All 60 pairs favored the change. Every output
+matched the corresponding baseline byte for byte. The one-minute load ranged
+from 5.30 to 16.65, so the results are provisional. The
+[compact rounds](cpu-v1/gcc_compact_rounds.csv) cover the merged implementation
+before deleting an unused interval subtraction overload.
+
+| Codec | Baseline µs/query | Candidate µs/query | Paired reduction | Median load |
+|---|---:|---:|---:|---:|
+| f64 | 125.71 | 20.93 | 83.25% | 14.95 |
+| f32 | 117.96 | 20.47 | 82.65% | 12.24 |
+| q24 | 126.11 | 20.25 | 83.81% | 9.51 |
+| q28 | 123.00 | 21.28 | 82.70% | 7.54 |
+| xor32 | 127.42 | 39.48 | 69.45% | 5.86 |
+
+[Per-cell diagnostics](cpu-v1/gcc_query_diagnostics.csv) compare several packed
+variants against `8d19567`. The `merged` and `repeat` rows use the incoming
+Morton traversal with BMI2 deposits and breadth-first packing (`7e7646f` query
+code). The 8 KiB torus f32 serial loop took 231.93% and 219.00% longer. Its
+batches improved on that loop but lost to the original serial code.
+
+The `layout` control substitutes just the two breadth-first constructors into
+`8d19567`. The median serial changes were −0.03% for q8 and −0.32% for f32,
+with opposite signs in forward and reverse order for both. The `shifts` and
+`shifts-repeat` controls restore depth-first packing and replace deposits with
+lane-wise shifts. Serial q8 still took 8.01% and 8.63% longer. These temporary
+controls describe the implementation decision. Only the final implementation
+and the incoming merge are preserved in Git.
+
+The final branch retains the original packing and single-query implementations.
+Both `field.cpp.o` and `precision.cpp.o` matched the GCC baseline byte for byte.
+Batch dispatch lives in a separate translation unit and checks CPU support before
+using AVX2/FMA. Packed batches use the serial path for custom domains, incomplete
+groups and exceptionally deep trees. No new single-query speedup is claimed.
