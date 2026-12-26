@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "common
 from script_paths import ROOT
 
 # isort: split
+from compare_queries import compare
 from compare_revisions import timing_lock
 from cpu_bench import METHODS, SHAPES, schedule, shape_args, summary, validate_config
 from hashing import sha
@@ -57,6 +58,25 @@ class CpuBench(unittest.TestCase):
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 self.assertTrue(path.is_file())
+
+    def test_batch_controls_use_matched_layout_and_order(self):
+        rows = compare(
+            dict(
+                baseline=[1] * 4,
+                serial=[2] * 4,
+                batch=[1, 3, 1, 3],
+                baseline_samples=[4] * 4,
+                serial_samples=[8] * 4,
+                samples=[2] * 4,
+            )
+        )
+        results = {(r["mode"], r["control"]): r for r in rows}
+        self.assertEqual(results["samples", "baseline_samples"]["paired_pct"], -50)
+        self.assertEqual(results["samples", "serial_samples"]["paired_pct"], -75)
+        batch = results["batch", "serial"]
+        self.assertEqual(batch["forward_pct"], -50)
+        self.assertEqual(batch["reverse_pct"], 50)
+        self.assertEqual(batch["wins"], 2)
 
     def test_balanced_order(self):
         runs = list(schedule(4, True))

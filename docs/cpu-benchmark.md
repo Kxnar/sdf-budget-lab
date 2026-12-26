@@ -170,3 +170,42 @@ MSVC remained 1.66x to 2.02x slower per query than `grid`. Note also the accurac
 in the table: the uniform grid achieves the lowest overall distance MAE across smooth volumes
 (and whenever its lattice planes intersect a thin feature), whereas adaptive packed fields spend
 their cap on thin features that coarse grids can miss completely.
+
+## Matched serial and batch queries on Linux
+
+Use a completed `compare_revisions.py` matrix as input. The example uses a Bash shell,
+GCC, a fresh output directory and an existing lock file. Set `BOOST` to the include
+directory containing `boost/` and `LOCK` to the file shared with other timing jobs.
+The worker is compiled against both libraries so that the baseline needs no batch API.
+
+```bash
+mkdir build-main-src
+git archive 8d19567 CMakeLists.txt src include | tar -x -C build-main-src
+cmake -S build-main-src -B build-main -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DSDF_WITH_CGAL=OFF -DSDF_BOOST_HEADERS="$BOOST" -DCMAKE_CXX_COMPILER=g++
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DSDF_WITH_CGAL=OFF \
+  -DSDF_BOOST_HEADERS="$BOOST" -DCMAKE_CXX_COMPILER=g++
+cmake --build build-main --target sdf_compact -j2
+cmake --build build-release --target sdf_compact -j2
+g++ -std=c++17 -O3 -DNDEBUG -Ibuild-main-src/include src/apps/query_benchmark.cpp \
+  build-main/libsdf_{compact,core}.a -o build-main/query
+g++ -std=c++17 -O3 -DNDEBUG -Iinclude -DSDF_QUERY_BATCH src/apps/query_benchmark.cpp \
+  build-release/libsdf_{compact,core}.a -o build-release/query
+flock "$LOCK" python scripts/cpu/compare_queries.py runs/queries runs/paired-history/results \
+  build-main/query build-release/query
+```
+
+Each worker builds its field once, warms the serial loop, then runs one discarded round
+of each mode before 12 measured rounds in alternating forward and reverse order. The
+timer covers writing all 32,768 predictions to the same preallocated output array.
+Input conversion, output hashing and file I/O are outside the timer. Each output must
+match the worker's serial prediction bytes and all workers must agree within a cell.
+The `Vec3` and `Samples` batch calls each have a serial loop over the same input layout.
+The compact mesh cases use the torus fixture and the torus 8 KiB query stream for all
+five codecs. The codec number occupies the cap column for these rows. No memory cap
+is imposed on that mesh. These checks cover signed point distance, excluding ray events.
+
+`rounds.csv` records individual times, prediction hashes and one-minute system load.
+`summary.csv` reports median paired percentage changes, including separate medians for
+each order. Negative values mean lower elapsed time. Use `--study fields` or
+`--study compact` for a subset and `--serial-only` for two serial builds.
