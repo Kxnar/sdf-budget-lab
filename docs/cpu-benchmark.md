@@ -272,3 +272,27 @@ Both `field.cpp.o` and `precision.cpp.o` matched the GCC baseline byte for byte.
 Batch dispatch lives in a separate translation unit and checks CPU support before
 using AVX2/FMA. Packed batches use the serial path for custom domains, incomplete
 groups and exceptionally deep trees. No new single-query speedup is claimed.
+
+### Final batch comparison
+
+Two runs of the Linux command above used the same 16 input cells with
+`--study fields`, the worker at `4c097c8`, and separate fresh output directories.
+One-minute load ranged from 4.81 to 5.05 on the first run and 4.81 to 4.82 on
+the second. Each entry below gives the two runs' median paired reductions in
+ns/query. The control is a serial loop reading the same input type and writing
+the same output array. All 48 method/cell streams matched in both runs.
+[Raw timings, hashes and load](cpu-v1/gcc_batch_rounds.csv) include all 12
+rounds in each order-balanced run.
+
+| Field | Vec3 vs 8d19567 | Samples vs 8d19567 | Vec3 vs current serial | Samples vs current serial |
+|---|---:|---:|---:|---:|
+| Uniform grid | 65.80%, 66.58% | 66.84%, 66.07% | 66.65%, 66.41% | 65.51%, 65.84% |
+| Packed q8 | 43.04%, 43.36% | 44.87%, 46.12% | 44.30%, 44.37% | 44.92%, 45.44% |
+| Packed f32 | 41.38%, 40.80% | 43.76%, 43.06% | 40.69%, 40.03% | 42.75%, 42.44% |
+
+Against the historical serial loop, each batch mode had lower median time in
+every cell in both runs. On the 8 KiB torus, f32 serial time changed by +1.50%
+then −0.36%, while the Vec3 batch saved 40.07% then 39.71%. Order effects remain
+visible even between identical serial implementations. These results cover
+warm throughput on this CPU, with no guarantee for individual calls, other
+hardware, different query distributions or end-to-end application runtime.
