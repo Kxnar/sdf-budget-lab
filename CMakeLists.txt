@@ -20,12 +20,34 @@ add_library(sdf_core
   src/core/metrics.cpp
   src/core/oracle.cpp
   src/core/precision.cpp
+  src/core/query_batch.cpp
   src/core/robust.cpp
   src/core/surface.cpp
   src/core/tail.cpp
 )
 target_include_directories(sdf_core PUBLIC include)
 sdf_enable_warnings(sdf_core)
+# The inline interpolator and SIMD paths must round each product before adding it.
+# Apply this to consumers of the headers too, even when FMA is enabled by default.
+# Explicit FMA intrinsics in the quantized decoders are unaffected.
+if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(sdf_core PUBLIC -ffp-contract=off)
+endif()
+
+# Keep batch dispatch portable. Only the SIMD implementation gets ISA-specific flags.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$" AND
+   (MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+  target_sources(sdf_core PRIVATE src/core/precision_avx2.cpp)
+  set_source_files_properties(src/core/query_batch.cpp PROPERTIES
+    COMPILE_DEFINITIONS "SDF_BATCH_AVX2=1")
+  if(MSVC)
+    set_source_files_properties(src/core/precision_avx2.cpp PROPERTIES
+      COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
+  else()
+    set_source_files_properties(src/core/precision_avx2.cpp PROPERTIES
+      COMPILE_OPTIONS "-mavx2;-mfma")
+  endif()
+endif()
 
 if(SDF_WITH_CGAL)
   find_package(CGAL 5.6 REQUIRED)
@@ -63,11 +85,14 @@ endfunction()
 
 sdf_benchmark(sdf_bench benchmark.cpp)
 sdf_executable(sdf_demo_export src/apps/demo_export.cpp sdf_core)
+target_compile_definitions(sdf_demo_export PRIVATE
+  SDF_TOOLCHAIN="${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 sdf_benchmark(sdf_cpu_bench cpu_benchmark.cpp)
 target_compile_definitions(sdf_cpu_bench PRIVATE
   SDF_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
   SDF_CGAL=$<BOOL:${SDF_WITH_CGAL}>)
 sdf_benchmark(sdf_allocation_bench allocation_benchmark.cpp)
+sdf_benchmark(sdf_allocation_bounds_bench allocation_bounds_bench.cpp)
 sdf_benchmark(sdf_precision_bench precision_benchmark.cpp)
 sdf_benchmark(sdf_tail_bench tail_benchmark.cpp)
 sdf_benchmark(sdf_pareto_bench pareto_benchmark.cpp)

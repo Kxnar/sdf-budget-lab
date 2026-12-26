@@ -1,12 +1,16 @@
 #include "sdf/allocation.hpp"
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <numeric>
 #include <queue>
+#include <utility>
 
 namespace sdf {
 namespace {
 using Index = std::uint32_t;
 constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr Index invalid_index = std::numeric_limits<Index>::max();
 
 struct State {
     double loss = infinity;
@@ -14,6 +18,190 @@ struct State {
 };
 
 using Tables = std::vector<std::vector<State>>;
+
+struct TreeStructure {
+    std::vector<Index> parent;
+    std::vector<double> gains;
+    std::size_t internal_nodes{};
+};
+
+TreeStructure extract_structure(const CandidateTree& t) {
+    if (t.nodes.empty()) {
+        throw std::invalid_argument("Empty candidate tree");
+    }
+    const std::size_t n = t.nodes.size();
+    if (n > invalid_index) {
+        throw std::invalid_argument("Candidate indices exceed representation");
+    }
+    TreeStructure s;
+    s.parent.assign(n, invalid_index);
+    s.gains.assign(n, 0.0);
+    for (std::size_t v = 0; v < n; ++v) {
+        // All edges point forward, so every non-root must already have one parent.
+        if (v && s.parent[v] == invalid_index) {
+            throw std::invalid_argument("Disconnected candidate node");
+        }
+        if (!std::isfinite(t.nodes[v].loss)) {
+            throw std::invalid_argument("Non-finite candidate loss");
+        }
+        const Index first = t.nodes[v].field.first_child;
+        if (!first) {
+            continue;
+        }
+        if (first <= v || first >= n || n - first < 8) {
+            throw std::invalid_argument("Invalid candidate child index");
+        }
+        ++s.internal_nodes;
+        double child_sum = 0.0;
+        for (unsigned c = 0; c < 8; ++c) {
+            if (s.parent[first + c] != invalid_index) {
+                throw std::invalid_argument("Multiple candidate parents");
+            }
+            s.parent[first + c] = static_cast<Index>(v);
+            child_sum += t.nodes[first + c].loss;
+        }
+        s.gains[v] = t.nodes[v].loss - child_sum;
+        if (!std::isfinite(s.gains[v])) {
+            throw std::invalid_argument("Non-finite candidate gain");
+        }
+    }
+    return s;
+}
+
+ConvexHull compute_convex_hull_from_structure(const CandidateTree& t, const TreeStructure& s) {
+    const std::size_t n = t.nodes.size();
+    ConvexHull hull;
+    hull.root_loss = t.nodes[0].loss;
+    hull.internal_nodes = s.internal_nodes;
+    if (s.internal_nodes == 0) {
+        return hull;
+    }
+
+    std::vector<Index> dsu_parent(n);
+    std::iota(dsu_parent.begin(), dsu_parent.end(), Index(0));
+    std::vector<std::size_t> dsu_size(n, 1);
+    std::vector<Index> block_top(n);
+    std::iota(block_top.begin(), block_top.end(), Index(0));
+    std::vector<double> block_sum = s.gains;
+    std::vector<std::size_t> block_count(n, 1);
+    std::vector<Index> block_head(n);
+    std::iota(block_head.begin(), block_head.end(), Index(0));
+    std::vector<Index> block_tail(n);
+    std::iota(block_tail.begin(), block_tail.end(), Index(0));
+    std::vector<Index> next_node(n, invalid_index);
+    std::vector<std::uint32_t> block_version(n, 0);
+    std::vector<unsigned char> active(n, 0);
+    std::vector<unsigned char> selected(n, 0);
+
+    auto find_rep = [&](Index x) {
+        Index root = x;
+        while (dsu_parent[root] != root) {
+            root = dsu_parent[root];
+        }
+        while (dsu_parent[x] != root) {
+            const Index next = dsu_parent[x];
+            dsu_parent[x] = root;
+            x = next;
+        }
+        return root;
+    };
+
+    struct HeapItem {
+        double avg;
+        Index rep;
+        Index top;
+        std::uint32_t version;
+    };
+
+    struct LowerPriority {
+        bool operator()(const HeapItem& a, const HeapItem& b) const {
+            if (a.avg != b.avg) {
+                return a.avg < b.avg;
+            }
+            if (a.top != b.top) {
+                return a.top > b.top;
+            }
+            return a.rep > b.rep;
+        }
+    };
+
+    std::priority_queue<HeapItem, std::vector<HeapItem>, LowerPriority> heap;
+    for (std::size_t v = 0; v < n; ++v) {
+        if (t.nodes[v].field.first_child) {
+            active[v] = 1;
+            heap.push({s.gains[v], static_cast<Index>(v), static_cast<Index>(v), 0});
+        }
+    }
+
+    std::size_t cum_splits = 0;
+    double cum_gain = 0.0;
+    while (!heap.empty()) {
+        const HeapItem item = heap.top();
+        heap.pop();
+        if (!active[item.rep] || block_version[item.rep] != item.version) {
+            continue;
+        }
+        ++hull.heap_pops;
+        if (block_sum[item.rep] <= 0.0) {
+            break;
+        }
+        const Index top_node = block_top[item.rep];
+        if (top_node == 0 || selected[s.parent[top_node]]) {
+            active[item.rep] = 0;
+            HullBlock block;
+            block.root = top_node;
+            block.size = block_count[item.rep];
+            block.nodes.reserve(block.size);
+            for (Index u = block_head[item.rep]; u != invalid_index; u = next_node[u]) {
+                block.nodes.push_back(u);
+                selected[u] = 1;
+            }
+            block.gain = block_sum[item.rep];
+            block.average_gain = block.gain / double(block.size);
+            cum_splits += block.size;
+            cum_gain += block.gain;
+            block.cumulative_splits = cum_splits;
+            block.cumulative_loss = hull.root_loss - cum_gain;
+            if (!std::isfinite(block.cumulative_loss)) {
+                throw std::overflow_error("Non-finite hull loss");
+            }
+            hull.max_block_size = std::max(hull.max_block_size, block.size);
+            hull.blocks.push_back(std::move(block));
+        } else {
+            const Index c_rep = item.rep;
+            const Index p_rep = find_rep(s.parent[top_node]);
+            const Index p_top = block_top[p_rep];
+            const double merged_sum = block_sum[p_rep] + block_sum[c_rep];
+            if (!std::isfinite(merged_sum)) {
+                throw std::overflow_error("Non-finite block gain");
+            }
+            const std::size_t merged_count = block_count[p_rep] + block_count[c_rep];
+            const Index merged_head = block_head[p_rep];
+            const Index merged_tail = block_tail[c_rep];
+            next_node[block_tail[p_rep]] = block_head[c_rep];
+
+            Index new_rep = p_rep;
+            Index old_rep = c_rep;
+            if (dsu_size[p_rep] < dsu_size[c_rep]) {
+                new_rep = c_rep;
+                old_rep = p_rep;
+            }
+            dsu_parent[old_rep] = new_rep;
+            dsu_size[new_rep] += dsu_size[old_rep];
+            active[old_rep] = 0;
+            active[new_rep] = 1;
+            block_top[new_rep] = p_top;
+            block_sum[new_rep] = merged_sum;
+            block_count[new_rep] = merged_count;
+            block_head[new_rep] = merged_head;
+            block_tail[new_rep] = merged_tail;
+            const std::uint32_t ver = ++block_version[new_rep];
+            ++hull.merges;
+            heap.push({merged_sum / double(merged_count), new_rep, p_top, ver});
+        }
+    }
+    return hull;
+}
 
 std::size_t capacity(const CandidateTree& t, std::size_t bytes) {
     if (t.nodes.empty() || bytes < AllocatedField::budget_for_splits(0)) {
@@ -214,6 +402,7 @@ AllocatedField::AllocatedField(const CandidateTree& t, const Allocation& a) : do
     if (a.split.size() != t.nodes.size()) {
         throw std::invalid_argument("Allocation size mismatch");
     }
+    extract_structure(t);
     std::vector<AdaptiveField::Node> packed(1);
     std::function<void(Index, Index)> copy = [&](Index src, Index dst) {
         packed[dst].values = t.nodes[src].field.values;
@@ -251,6 +440,7 @@ double AllocatedField::query(Vec3 p) const {
 
 Allocation exact_allocate(const CandidateTree& t, std::size_t bytes) {
     const auto cap = capacity(t, bytes);
+    extract_structure(t);
     Allocation a;
     a.split.resize(t.nodes.size());
     const auto dp = tables(t, cap, a);
@@ -270,6 +460,7 @@ Allocation lookahead_allocate(const CandidateTree& t, std::size_t bytes, std::si
         throw std::invalid_argument("Lookahead horizon must be in [1,64]");
     }
     const auto cap = capacity(t, bytes);
+    extract_structure(t);
     Allocation a;
     a.split.resize(t.nodes.size());
     a.loss = t.nodes[0].loss;
@@ -334,5 +525,243 @@ Allocation lookahead_allocate(const CandidateTree& t, std::size_t bytes, std::si
         return best;
     }
     return a;
+}
+
+TreeGainDiagnostics analyze_tree_gains(const CandidateTree& tree, double tol) {
+    if (!std::isfinite(tol) || tol < 0.0) {
+        throw std::invalid_argument("Gain tolerance must be finite and non-negative");
+    }
+    const TreeStructure s = extract_structure(tree);
+    TreeGainDiagnostics d;
+    d.internal_nodes = s.internal_nodes;
+    d.gains = s.gains;
+
+    for (std::size_t v = 0; v < tree.nodes.size(); ++v) {
+        if (!tree.nodes[v].field.first_child) {
+            continue;
+        }
+        if (s.gains[v] < -tol) {
+            ++d.negative_gain_nodes;
+        }
+        if (v > 0 && s.parent[v] != invalid_index) {
+            const double diff = s.gains[v] - s.gains[s.parent[v]];
+            if (diff > tol) {
+                ++d.increasing_gain_edges;
+            }
+            if (diff > d.max_upward_jump) {
+                d.max_upward_jump = diff;
+            }
+            if (diff > 0.0) {
+                d.total_positive_upward_defect += diff;
+            }
+        }
+    }
+
+    if (tree.nodes[0].field.first_child) {
+        std::vector<std::pair<Index, double>> stack;
+        stack.push_back({0, infinity});
+        while (!stack.empty()) {
+            const auto [v, min_anc] = stack.back();
+            stack.pop_back();
+            if (min_anc < infinity) {
+                const double deficit = s.gains[v] - min_anc;
+                if (deficit > d.max_ancestor_deficit) {
+                    d.max_ancestor_deficit = deficit;
+                }
+            }
+            const double next_min = std::min(min_anc, s.gains[v]);
+            const Index first = tree.nodes[v].field.first_child;
+            for (unsigned c = 0; c < 8; ++c) {
+                const Index child = first + c;
+                if (tree.nodes[child].field.first_child) {
+                    stack.push_back({child, next_min});
+                }
+            }
+        }
+    }
+
+    d.is_monotone_nonincreasing = (d.increasing_gain_edges == 0);
+    return d;
+}
+
+double ConvexHull::lower_bound(std::size_t splits) const {
+    if (splits == 0 || blocks.empty()) {
+        return root_loss;
+    }
+    if (splits >= blocks.back().cumulative_splits) {
+        return blocks.back().cumulative_loss;
+    }
+    const auto it =
+        std::lower_bound(blocks.begin(), blocks.end(), splits,
+                         [](const HullBlock& b, std::size_t k) { return b.cumulative_splits < k; });
+    if (it->cumulative_splits == splits) {
+        return it->cumulative_loss;
+    }
+    const std::size_t prev_k = it == blocks.begin() ? 0 : std::prev(it)->cumulative_splits;
+    const double prev_loss = it == blocks.begin() ? root_loss : std::prev(it)->cumulative_loss;
+    return prev_loss - double(splits - prev_k) * it->average_gain;
+}
+
+double ConvexHull::lower_bound_bytes(const CandidateTree& tree, std::size_t bytes) const {
+    return lower_bound(capacity(tree, bytes));
+}
+
+bool ConvexHull::is_exact_breakpoint(std::size_t splits) const {
+    if (splits == 0 || blocks.empty() || splits >= blocks.back().cumulative_splits) {
+        return true;
+    }
+    const auto it =
+        std::lower_bound(blocks.begin(), blocks.end(), splits,
+                         [](const HullBlock& b, std::size_t k) { return b.cumulative_splits < k; });
+    return it->cumulative_splits == splits;
+}
+
+double ConvexHull::integrality_gap_bound(std::size_t splits) const {
+    if (splits == 0 || blocks.empty() || splits >= blocks.back().cumulative_splits) {
+        return 0.0;
+    }
+    const auto it =
+        std::lower_bound(blocks.begin(), blocks.end(), splits,
+                         [](const HullBlock& b, std::size_t k) { return b.cumulative_splits < k; });
+    if (it->cumulative_splits == splits) {
+        return 0.0;
+    }
+    const std::size_t prev_k = it == blocks.begin() ? 0 : std::prev(it)->cumulative_splits;
+    return double(splits - prev_k) * it->average_gain;
+}
+
+ConvexHull compute_convex_hull(const CandidateTree& tree) {
+    const TreeStructure s = extract_structure(tree);
+    return compute_convex_hull_from_structure(tree, s);
+}
+
+Allocation gittins_allocate(const CandidateTree& tree, std::size_t bytes) {
+    const std::size_t cap = capacity(tree, bytes);
+    const TreeStructure s = extract_structure(tree);
+    const ConvexHull hull = compute_convex_hull_from_structure(tree, s);
+
+    Allocation base;
+    base.split.assign(tree.nodes.size(), 0);
+    std::size_t next_block = 0;
+    while (next_block < hull.blocks.size() && hull.blocks[next_block].cumulative_splits <= cap) {
+        for (const Index u : hull.blocks[next_block].nodes) {
+            base.split[u] = 1;
+        }
+        base.splits = hull.blocks[next_block].cumulative_splits;
+        ++next_block;
+    }
+    base.loss = selected_loss(tree, base);
+
+    auto finalize = [&](Allocation a) {
+        a.transitions = hull.merges;
+        a.table_states = hull.blocks.size();
+        a.negative_steps = 0;
+        for (std::size_t v = 0; v < a.split.size(); ++v) {
+            if (a.split[v] && s.gains[v] < -1e-12) {
+                ++a.negative_steps;
+            }
+        }
+        return a;
+    };
+
+    if (base.splits == cap || next_block == hull.blocks.size()) {
+        return finalize(std::move(base));
+    }
+
+    auto greedy_extend = [&](Allocation start) {
+        if (start.splits >= cap) {
+            start.loss = selected_loss(tree, start);
+            return start;
+        }
+        struct FrontierItem {
+            double gain;
+            Index node;
+        };
+
+        struct LowerGain {
+            bool operator()(const FrontierItem& x, const FrontierItem& y) const {
+                if (x.gain != y.gain) {
+                    return x.gain < y.gain;
+                }
+                return x.node > y.node;
+            }
+        };
+
+        std::priority_queue<FrontierItem, std::vector<FrontierItem>, LowerGain> pq;
+        for (std::size_t v = 0; v < tree.nodes.size(); ++v) {
+            if (!tree.nodes[v].field.first_child || start.split[v]) {
+                continue;
+            }
+            if (v == 0 || start.split[s.parent[v]]) {
+                pq.push({s.gains[v], static_cast<Index>(v)});
+            }
+        }
+
+        double cur_loss = selected_loss(tree, start);
+        double best_loss = cur_loss;
+        std::size_t best_added = 0;
+        std::vector<Index> added;
+        added.reserve(cap - start.splits);
+
+        std::vector<unsigned char> working = start.split;
+        std::size_t used = start.splits;
+        while (!pq.empty() && used < cap) {
+            const FrontierItem top = pq.top();
+            pq.pop();
+            if (working[top.node]) {
+                continue;
+            }
+            working[top.node] = 1;
+            ++used;
+            cur_loss -= top.gain;
+            added.push_back(top.node);
+            if (cur_loss < best_loss) {
+                best_loss = cur_loss;
+                best_added = added.size();
+            }
+            const Index first = tree.nodes[top.node].field.first_child;
+            for (unsigned c = 0; c < 8; ++c) {
+                const Index child = first + c;
+                if (tree.nodes[child].field.first_child && !working[child]) {
+                    pq.push({s.gains[child], child});
+                }
+            }
+        }
+
+        for (std::size_t i = 0; i < best_added; ++i) {
+            start.split[added[i]] = 1;
+        }
+        start.splits += best_added;
+        start.loss = selected_loss(tree, start);
+        return start;
+    };
+
+    // Candidate 1: skip straddling block(s), pack subsequent feasible Gittins blocks, then greedy.
+    Allocation skip_pack = base;
+    for (std::size_t j = next_block + 1; j < hull.blocks.size() && skip_pack.splits < cap; ++j) {
+        const auto& blk = hull.blocks[j];
+        if (blk.size <= cap - skip_pack.splits &&
+            (blk.root == 0 || skip_pack.split[s.parent[blk.root]])) {
+            for (const Index u : blk.nodes) {
+                skip_pack.split[u] = 1;
+            }
+            skip_pack.splits += blk.size;
+        }
+    }
+    skip_pack = greedy_extend(std::move(skip_pack));
+
+    // Candidate 2: greedy frontier extension directly from S_m (explores prefixes of straddling
+    // block and other frontier nodes).
+    Allocation greedy_rem = greedy_extend(base);
+
+    auto pick_better = [](Allocation a, Allocation b) {
+        if (b.loss < a.loss || (b.loss == a.loss && b.splits < a.splits)) {
+            return b;
+        }
+        return a;
+    };
+    Allocation best = pick_better(std::move(base), std::move(skip_pack));
+    best = pick_better(std::move(best), std::move(greedy_rem));
+    return finalize(std::move(best));
 }
 } // namespace sdf

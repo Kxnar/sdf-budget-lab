@@ -441,6 +441,157 @@ void packed_query_exactness_and_edge_cases() {
     }
 }
 
+bool same_bits(double a, double b) {
+    return !std::memcmp(&a, &b, sizeof(double));
+}
+
+// Every kernel this CPU can run must reproduce the scalar reference bit for bit.
+void check_kernels(const PrecisionTree& tree, const PrecisionAllocation& a,
+                   const std::vector<Vec3>& points) {
+    const PackedField field(tree, a);
+    const Box box = tree.spatial.domain;
+    std::vector<double> expected;
+    Samples samples;
+    for (const auto& p : points) {
+        const double value = scalar_query_ref(tree, a, p);
+        expected.push_back(value);
+        samples.push_back({p, 0});
+        check(same_bits(field.query(p), value), "Dispatched query bits");
+    }
+    const double sentinel = -12345.5;
+    auto matches = [&](const std::vector<double>& out, std::size_t first, std::size_t count) {
+        return !std::memcmp(out.data(), expected.data() + first, count * sizeof(double)) &&
+               out[count] == sentinel;
+    };
+    for (std::size_t size : {0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 1000}) {
+        const std::size_t count = std::min(size, points.size());
+        // Shift the window so that each point visits different SIMD lanes.
+        for (std::size_t first = 0; first <= std::min<std::size_t>(3, points.size() - count);
+             ++first) {
+            std::vector<double> out(count + 1, sentinel);
+            field.query_batch(points.data() + first, out.data(), count);
+            check(matches(out, first, count), "Batched query bits");
+            const auto begin = samples.begin() + static_cast<std::ptrdiff_t>(first);
+            std::fill(out.begin(), out.end(), sentinel);
+            field.query_batch(Samples(begin, begin + static_cast<std::ptrdiff_t>(count)),
+                              out.data());
+            check(matches(out, first, count), "Batched sample query bits");
+        }
+    }
+    // An invalid point must be rejected in every lane and in the scalar tail.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (std::size_t count : {1, 4, 8, 13}) {
+        for (std::size_t lane = 0; lane < count; ++lane) {
+            for (int axis = 0; axis < 3; ++axis) {
+                for (double bad :
+                     {nan, std::nextafter(box.hi[axis], 1e9), std::nextafter(box.lo[axis], -1e9)}) {
+                    std::vector<Vec3> invalid(count, points.front());
+                    invalid[lane][axis] = bad;
+                    std::vector<double> out(count);
+                    rejects([&] { field.query_batch(invalid.data(), out.data(), count); });
+                }
+            }
+        }
+    }
+}
+
+std::vector<Vec3> boundary_points(const Box& box, unsigned cells) {
+    std::vector<Vec3> points;
+    const double inf = std::numeric_limits<double>::infinity();
+    for (unsigned i = 0; i <= cells; ++i) {
+        const double t = double(i) / cells;
+        const Vec3 p = box.point({t, 1 - t, t});
+        for (double toward : {-inf, 0., inf}) {
+            Vec3 q = p;
+            for (int axis = 0; axis < 3; ++axis) {
+                q[axis] = toward == 0 ? p[axis] : std::nextafter(p[axis], toward);
+                q[axis] = std::clamp(q[axis], box.lo[axis], box.hi[axis]);
+            }
+            points.push_back(q);
+            points.push_back({q.x, p.y, q.z});
+        }
+    }
+    return points;
+}
+
+void packed_kernels_and_batches() {
+    auto oracle = analytic_oracle("torus", 0.04);
+    const Distance truth = [&](Vec3 p) { return oracle->distance(p); };
+    const auto fit = sample_queries(*oracle, 2048, 314, 0.5, 0.02);
+    std::vector<Vec3> points;
+    for (const auto& s : sample_queries(*oracle, 1200, 99, 0.5, 0.02)) {
+        points.push_back(s.point);
+    }
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    points.insert(points.begin(), {{-tiny, tiny, -0.0},
+                                   {-0.0, -tiny, tiny},
+                                   {1, 1, 1},
+                                   {-1, -1, -1},
+                                   {std::nextafter(0.5, 0.0), std::nextafter(-0.5, -1.0), 1}});
+    for (const auto& p : boundary_points(Box{}, 64)) {
+        points.push_back(p);
+    }
+    // Repeated points exercise the shared-leaf path.
+    points.insert(points.end(), 9, Vec3{0.93, 0.91, 0.97});
+    const PrecisionTree tree(truth, fit, 5, Box{}, CornerEvaluation::deduplicated);
+    for (auto mode : {Encoding::f32, Encoding::q16, Encoding::q8, Encoding::branch}) {
+        const PrecisionDP dp(tree, 16384, mode);
+        for (auto cap : {100u, 2048u, 16384u}) {
+            check_kernels(tree, dp.allocate(cap), points);
+        }
+    }
+
+    const Box custom{{-0.3, 0.1, -0.7}, {1.9, 2.3, 0.8}};
+    const auto custom_points = boundary_points(custom, 200);
+    Samples custom_fit;
+    for (const auto& p : custom_points) {
+        custom_fit.push_back({p, truth(p)});
+    }
+    const PrecisionTree custom_tree(truth, custom_fit, 3, custom, CornerEvaluation::deduplicated);
+    for (auto mode : {Encoding::f32, Encoding::q16, Encoding::q8, Encoding::branch}) {
+        check_kernels(custom_tree, PrecisionDP(custom_tree, 4096, mode).allocate(4096),
+                      custom_points);
+    }
+
+    // Split one path beyond the ten levels covered by the integer cell index.
+    for (const Vec3 target : {Vec3{0.3, -0.7, 0.1}, Vec3{1, 1, 1}, Vec3{-tiny, 0, -1}}) {
+        for (unsigned depth : {4u, 5u, 9u, 10u, 11u, 16u}) {
+            PrecisionTree deep(truth, fit, 0);
+            PrecisionAllocation a;
+            a.choice = {Encoding::q8};
+            Box box;
+            std::size_t v = 0;
+            std::vector<Vec3> near{target, {0.9, 0.9, -0.9}};
+            for (unsigned level = 0; level < depth; ++level) {
+                const auto first = deep.nodes.size();
+                deep.spatial.nodes[v].field.first_child = static_cast<std::uint32_t>(first);
+                a.choice[v] = Encoding::branch;
+                deep.spatial.nodes.resize(first + 8);
+                deep.nodes.resize(first + 8);
+                for (unsigned c = 0; c < 8; ++c) {
+                    const auto e = static_cast<Encoding>(1 + (c + level) % 3);
+                    a.choice.push_back(e);
+                    Corners corners{};
+                    for (unsigned i = 0; i < 8; ++i) {
+                        corners[i] = static_cast<float>(truth(box.child(c).corner(i)));
+                    }
+                    deep.nodes[first + c].corners[unsigned(e) - 1] = encode_corners(corners, e);
+                    near.push_back(box.child(c).point({0.3, 0.6, 0.8}));
+                    near.push_back(box.child(c).corner(c));
+                }
+                v = first + box.descend(target);
+            }
+            a.bytes = sizeof(PackedField) + 4;
+            for (std::size_t i = 0; i < a.choice.size(); ++i) {
+                a.bytes += a.choice[i] == Encoding::branch
+                               ? 32
+                               : deep.nodes[i].corners[unsigned(a.choice[i]) - 1].payload_bytes();
+            }
+            check_kernels(deep, a, near);
+        }
+    }
+}
+
 void deduplicated_precision_tree() {
     auto oracle = analytic_oracle("torus", 0.04);
     const auto fit = sample_queries(*oracle, 2048, 55, 0.5, 0.02);
@@ -496,6 +647,7 @@ int main() {
         selective_refinement();
         topology();
         packed_query_exactness_and_edge_cases();
+        packed_kernels_and_batches();
         deduplicated_precision_tree();
         std::cout << checks << " precision/surface checks passed\n";
     } catch (const std::exception& e) {

@@ -1,0 +1,12 @@
+{
+  "baseline": {
+    "commit": "abc5b1d2fba7974f326252da5f21ef22a59e0696",
+    "app_sha256": "46823bb411f1f3fca8d132f827cd699fd85cc12321dedc8bcf3270ec9d4cb8c3",
+    "binary_sha256": "967fd0d64baa9c0b19043a48c68d24a41194659e46a0b2d4a2a2be5bf06bffcd"
+  },
+  "candidate": {
+    "commit": "8d195673fafb600f200488207997881ed9a2969a",
+    "app_sha256": "558e5f58d1b6954dc523f568d6d51b3904091f8627bbd168fcdfe0d1d33ba4f6",
+    "binary_sha256": "52b6aa66c1dd46930899bcf8dc9581ef186315bdbef8e1735a970b8232a755b0"
+  }
+}

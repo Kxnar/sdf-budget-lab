@@ -127,7 +127,14 @@ void export_shape(const Experiment& e) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--toolchain") {
+        std::cout << SDF_TOOLCHAIN << '\n';
+        return 0;
+    }
+    if (argc != 1) {
+        return 1;
+    }
     std::cout << std::setprecision(10) << "const fields = [\n";
     export_shape(Experiment("torus"));
     std::cout << ",\n";

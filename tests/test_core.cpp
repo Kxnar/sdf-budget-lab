@@ -1,4 +1,5 @@
 #include "sdf/metrics.hpp"
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -43,6 +44,57 @@ void traversal() {
                         check(box.lo[axis] == expected.lo[axis] &&
                                   box.hi[axis] == expected.hi[axis],
                               "Child bounds on boundary");
+                    }
+                }
+            }
+        }
+    }
+}
+
+void grid_batches() {
+    auto oracle = analytic_oracle("torus", 0.04);
+    const Distance truth = [&](Vec3 p) { return oracle->distance(p); };
+    for (const Box& domain : {Box{}, Box{{-0.3, 0.1, -0.7}, {1.9, 2.3, 0.8}}}) {
+        std::vector<Vec3> points;
+        for (const auto& s : sample_queries(*oracle, 1100, 77, 0.5, 0.02)) {
+            points.push_back(domain.point((s.point + Vec3{1, 1, 1}) * 0.5));
+        }
+        for (unsigned i = 0; i < 8; ++i) {
+            points.insert(points.begin() + 3 * i, domain.corner(i));
+        }
+        Samples samples;
+        for (auto& p : points) {
+            for (int axis = 0; axis < 3; ++axis) {
+                p[axis] = std::clamp(p[axis], domain.lo[axis], domain.hi[axis]);
+            }
+            samples.push_back({p, 0});
+        }
+        for (const auto budget : {96u, 512u, 8192u, 65536u}) {
+            const UniformGrid grid(truth, budget, domain);
+            for (std::size_t count : {0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 1000}) {
+                std::vector<double> out(count + 1, -12345.5), sampled(count + 1, -12345.5);
+                grid.query_batch(points.data(), out.data(), count);
+                grid.query_batch(
+                    Samples(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(count)),
+                    sampled.data());
+                for (std::size_t i = 0; i < count; ++i) {
+                    const double expected = grid.query(points[i]);
+                    check(!std::memcmp(&out[i], &expected, sizeof(double)), "Grid batch bits");
+                    check(!std::memcmp(&sampled[i], &expected, sizeof(double)),
+                          "Grid sample batch bits");
+                }
+                check(out[count] == -12345.5 && sampled[count] == -12345.5, "Grid batch overrun");
+            }
+            for (std::size_t lane = 0; lane < 5; ++lane) {
+                for (int axis = 0; axis < 3; ++axis) {
+                    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
+                                       std::nextafter(domain.hi[axis], 1e9),
+                                       std::nextafter(domain.lo[axis], -1e9)}) {
+                        std::vector<Vec3> invalid(points.begin(), points.begin() + 5);
+                        invalid[lane][axis] = bad;
+                        std::vector<double> out(5);
+                        throws([&] { grid.query_batch(invalid.data(), out.data(), 5); },
+                               "Grid batch should reject invalid points");
                     }
                 }
             }
@@ -189,6 +241,7 @@ int main(int argc, char** argv) {
     try {
         traversal();
         fields();
+        grid_batches();
         oracles();
         metrics();
         meshes(argc > 1 ? argv[1] : "fixtures");

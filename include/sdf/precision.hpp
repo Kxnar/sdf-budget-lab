@@ -62,6 +62,10 @@ class PackedField {
     PackedField(const Distance& oracle, unsigned depth, Encoding encoding,
                 std::size_t& oracle_calls, Box domain = {});
     double query(Vec3 p) const;
+    // Write one distance per input in order. Input and output must not overlap.
+    // An out-of-domain point throws as in query(), possibly after a partial write.
+    void query_batch(const Vec3* points, double* out, std::size_t count) const;
+    void query_batch(const Samples& samples, double* out) const;
 
     std::size_t bytes() const {
         return sizeof(*this) + size_;

@@ -42,6 +42,16 @@ void exhaustive() {
                 node.loss = double(rng() % 31);
             }
         }
+        const auto diag = analyze_tree_gains(tree);
+        const auto hull = compute_convex_hull(tree);
+        check(diag.internal_nodes == 9 && hull.internal_nodes == 9, "Depth-2 internal node count");
+        for (std::size_t i = 0; i < hull.blocks.size(); ++i) {
+            check(hull.blocks[i].average_gain > 0.0, "Hull block must have positive average gain");
+            if (i > 0) {
+                check(hull.blocks[i].average_gain <= hull.blocks[i - 1].average_gain + 1e-12,
+                      "Hull block averages must be non-increasing");
+            }
+        }
         for (std::size_t cap = 0; cap <= 12; ++cap) {
             double optimum = tree.nodes[0].loss;
             for (unsigned mask = 0; mask < 256; ++mask) {
@@ -66,6 +76,25 @@ void exhaustive() {
             const auto exact = exact_allocate(tree, bytes);
             close(exact.loss, optimum, "DP differs from exhaustive enumeration");
             check(AllocatedField(tree, exact).bytes() <= bytes, "Exact cap exceeded");
+
+            const double lb = hull.lower_bound(cap);
+            close(lb, hull.lower_bound_bytes(tree, bytes), "Byte lower bound mismatch");
+            check(lb <= optimum + 1e-12, "Lagrangian lower bound exceeded exact optimum");
+            if (hull.is_exact_breakpoint(cap)) {
+                check(std::abs(lb - optimum) < 1e-11, "Breakpoint lower bound not exact");
+            }
+            check(optimum - lb <= hull.integrality_gap_bound(cap) + 1e-11,
+                  "Integrality gap bound violated");
+
+            const auto gittins = gittins_allocate(tree, bytes);
+            check(gittins.loss + 1e-10 >= optimum, "Gittins below optimum");
+            check(gittins.loss <= lb + hull.integrality_gap_bound(cap) + 1e-10,
+                  "Gittins exceeded integrality gap bound");
+            check(AllocatedField(tree, gittins).bytes() <= bytes, "Gittins cap exceeded");
+            if (hull.is_exact_breakpoint(cap)) {
+                close(gittins.loss, optimum, "Gittins not exact at hull breakpoint");
+            }
+
             for (auto h : {1u, 2u, 4u}) {
                 const auto a = lookahead_allocate(tree, bytes, h);
                 check(a.loss + 1e-10 >= optimum, "Heuristic below optimum");
@@ -92,6 +121,200 @@ void unlock() {
     close(exact_allocate(t, cap).loss, 9, "Unlock exact loss");
     close(lookahead_allocate(t, cap, 1).loss, 15, "Greedy trap");
     close(lookahead_allocate(t, cap, 2).loss, 9, "Two-split lookahead crosses negative split");
+
+    const auto diag = analyze_tree_gains(t);
+    check(!diag.is_monotone_nonincreasing, "Unlock tree must not be monotone");
+    check(diag.negative_gain_nodes >= 1 && diag.increasing_gain_edges >= 1,
+          "Unlock diagnostics missed negative/increasing gains");
+    check(diag.max_upward_jump > 10.0 && diag.max_ancestor_deficit > 10.0,
+          "Unlock jump/deficit diagnostics mismatch");
+
+    const auto hull = compute_convex_hull(t);
+    check(hull.max_block_size >= 2, "Unlock condensation must form supernode block");
+    check(hull.is_exact_breakpoint(3), "Unlock k=3 must be an exact hull breakpoint");
+    close(hull.lower_bound(3), 9.0, "Unlock Lagrangian bound at k=3");
+    close(gittins_allocate(t, cap).loss, 9.0, "Gittins allocator must escape unlock trap");
+    close(gittins_allocate(t, AllocatedField::budget_for_splits(2)).loss, 15.0,
+          "Gittins allocator at k=2");
+}
+
+void malformed_trees() {
+    const CandidateTree tree([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, 2);
+    const auto cap = AllocatedField::budget_for_splits(3);
+    auto invalid = [&](auto mutate) {
+        auto bad = tree;
+        mutate(bad.nodes);
+        rejects([&] { analyze_tree_gains(bad); });
+        rejects([&] { compute_convex_hull(bad); });
+        rejects([&] { gittins_allocate(bad, cap); });
+        rejects([&] { exact_allocate(bad, cap); });
+        rejects([&] { lookahead_allocate(bad, cap); });
+    };
+    invalid([](auto& nodes) { nodes[1].field.first_child = 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = nodes[1].field.first_child + 1; });
+    invalid([](auto& nodes) { nodes[2].field.first_child = 0; });
+    invalid([](auto& nodes) { nodes.pop_back(); });
+    invalid([](auto& nodes) { nodes.back().loss = std::numeric_limits<double>::quiet_NaN(); });
+    invalid(
+        [](auto& nodes) { nodes[1].loss = nodes[2].loss = std::numeric_limits<double>::max(); });
+}
+
+void convex_hull_and_adversarial() {
+    // 1. Depth-3 and depth-4 randomized non-monotone / negative-gain trees.
+    std::mt19937_64 rng(20261225ULL);
+    for (unsigned depth : {3u, 4u}) {
+        CandidateTree tree([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, depth);
+        const int trials = depth == 3 ? 10 : 3;
+        const std::vector<std::size_t> budgets =
+            depth == 3 ? std::vector<std::size_t>{0, 1, 2, 3, 4, 5, 7, 10, 15, 22}
+                       : std::vector<std::size_t>{0, 1, 3, 6, 12, 20};
+        for (int trial = 0; trial < trials; ++trial) {
+            for (auto& node : tree.nodes) {
+                node.loss = 0.0;
+            }
+            // Populate sparse random non-monotone subtree losses with deliberate traps.
+            for (std::size_t v = 0; v < tree.nodes.size(); ++v) {
+                if ((rng() % (depth == 3 ? 4 : 16)) == 0 || v < 9) {
+                    tree.nodes[v].loss = double(rng() % 50);
+                }
+            }
+            const auto hull = compute_convex_hull(tree);
+            for (std::size_t k : budgets) {
+                const auto bytes = AllocatedField::budget_for_splits(k);
+                const auto exact = exact_allocate(tree, bytes);
+                const auto gittins = gittins_allocate(tree, bytes);
+                const double lb = hull.lower_bound(k);
+                check(lb <= exact.loss + 1e-10 * (1.0 + std::abs(exact.loss)),
+                      "Deep tree lower bound exceeded exact loss");
+                if (hull.is_exact_breakpoint(k)) {
+                    check(std::abs(lb - exact.loss) < 1e-10 * (1.0 + std::abs(exact.loss)),
+                          "Deep tree breakpoint bound mismatch");
+                    check(std::abs(gittins.loss - exact.loss) <
+                              1e-10 * (1.0 + std::abs(exact.loss)),
+                          "Deep tree Gittins breakpoint mismatch");
+                }
+                check(exact.loss - lb <=
+                          hull.integrality_gap_bound(k) + 1e-10 * (1.0 + std::abs(exact.loss)),
+                      "Deep tree integrality bound violated");
+                check(gittins.loss + 1e-10 >= exact.loss, "Deep tree Gittins below optimum");
+                check(gittins.loss <=
+                          lb + hull.integrality_gap_bound(k) + 1e-10 * (1.0 + std::abs(exact.loss)),
+                      "Deep tree Gittins exceeded integrality bound");
+                check(AllocatedField(tree, gittins).bytes() <= bytes, "Deep tree Gittins cap");
+            }
+            // Also verify exactness at every actual hull breakpoint up to 24 splits.
+            for (const auto& blk : hull.blocks) {
+                if (blk.cumulative_splits > 24) {
+                    break;
+                }
+                const auto bytes = AllocatedField::budget_for_splits(blk.cumulative_splits);
+                const auto exact = exact_allocate(tree, bytes);
+                check(std::abs(blk.cumulative_loss - exact.loss) <
+                          1e-10 * (1.0 + std::abs(exact.loss)),
+                      "Hull breakpoint cumulative loss differs from exact DP");
+            }
+        }
+    }
+
+    // 2. Monotone-gain sufficiency: g(v) <= g(parent(v)) guarantees greedy == exact == LB.
+    {
+        CandidateTree mono([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, 3);
+        // Build node losses bottom-up from non-increasing gains (including exact ties).
+        std::vector<double> desired_gain(mono.nodes.size(), 0.0);
+        std::function<void(std::uint32_t, double)> assign = [&](std::uint32_t v, double bound) {
+            const auto first = mono.nodes[v].field.first_child;
+            if (!first) {
+                mono.nodes[v].loss = 1.0;
+                return;
+            }
+            // Use exact integer gains (including exact ties) so g(v) = L(v) - sum L(c) is exact.
+            const double g =
+                (v > 0 && (v % 5 == 0)) ? bound : std::floor(bound * (0.2 + 0.7 * (v % 7) / 6.0));
+            desired_gain[v] = g;
+            double child_sum = 0.0;
+            for (unsigned c = 0; c < 8; ++c) {
+                assign(first + c, g);
+                child_sum += mono.nodes[first + c].loss;
+            }
+            mono.nodes[v].loss = child_sum + g;
+        };
+        assign(0, 100.0);
+        const auto diag = analyze_tree_gains(mono);
+        check(diag.is_monotone_nonincreasing, "Monotone tree failed monotonicity check");
+        check(diag.increasing_gain_edges == 0 && diag.max_upward_jump == 0.0 &&
+                  diag.max_ancestor_deficit == 0.0,
+              "Monotone tree reported positive upward defect");
+        const auto hull = compute_convex_hull(mono);
+        check(hull.max_block_size == 1, "Monotone tree must have unit condensed blocks");
+        for (std::size_t k : {0u, 1u, 3u, 7u, 15u, 25u}) {
+            const auto bytes = AllocatedField::budget_for_splits(k);
+            const auto exact = exact_allocate(mono, bytes);
+            const auto greedy = lookahead_allocate(mono, bytes, 1, true);
+            const auto gittins = gittins_allocate(mono, bytes);
+            check(hull.is_exact_breakpoint(k), "Every k is a breakpoint on monotone tree");
+            close(greedy.loss, exact.loss, "Greedy suboptimal on monotone tree");
+            close(gittins.loss, exact.loss, "Gittins suboptimal on monotone tree");
+            close(hull.lower_bound(k), exact.loss, "Lower bound not tight on monotone tree");
+        }
+    }
+
+    // 3. Adversarial horizon construction (Theorem 4): for any depth d >= 3, fools every
+    // lookahead horizon 1 <= h <= d - 1 at budget K = d, while Gittins is exact.
+    for (unsigned d : {3u, 4u}) {
+        CandidateTree adv([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, d);
+        for (auto& n : adv.nodes) {
+            n.loss = 0.0;
+        }
+        constexpr double big_m = 1000.0;
+        constexpr double eps = 0.5;
+        constexpr double eta = 0.1;
+        adv.nodes[0].loss = big_m + 2.0 - eta;
+        std::uint32_t cur = adv.nodes[0].field.first_child;
+        const std::uint32_t decoy = cur + 1;
+        for (unsigned level = 1; level < d; ++level) {
+            adv.nodes[cur].loss = big_m + 1.0;
+            cur = adv.nodes[cur].field.first_child;
+        }
+        adv.nodes[cur].loss = 0.0;
+        adv.nodes[decoy].loss = 1.0;
+        for (auto child = adv.nodes[decoy].field.first_child; child;
+             child = adv.nodes[child].field.first_child) {
+            adv.nodes[child].loss = 1.0 - eps;
+        }
+
+        const auto cap = AllocatedField::budget_for_splits(d);
+        const auto exact = exact_allocate(adv, cap);
+        const auto gittins = gittins_allocate(adv, cap);
+        const auto hull = compute_convex_hull(adv);
+        close(exact.loss, 1.0, "Adversarial exact loss");
+        close(gittins.loss, 1.0, "Adversarial Gittins loss");
+        close(hull.lower_bound(d), 1.0, "Adversarial hull lower bound");
+        check(hull.is_exact_breakpoint(d), "Adversarial K=d must be exact breakpoint");
+        for (unsigned h = 1; h < d; ++h) {
+            const auto la = lookahead_allocate(adv, cap, h, true);
+            close(la.loss, big_m + 2.0 - eps, "Adversarial lookahead loss");
+        }
+    }
+
+    // 4. Sharp integrality gap construction: chain of b-1 zero-gain nodes + M at leaf.
+    {
+        CandidateTree sharp([](Vec3) { return 0.; }, {{{0, 0, 0}, 0}}, 3);
+        for (auto& n : sharp.nodes) {
+            n.loss = 0.0;
+        }
+        const std::uint32_t c1 = sharp.nodes[0].field.first_child;
+        const std::uint32_t c2 = sharp.nodes[c1].field.first_child;
+        sharp.nodes[0].loss = 90.0;
+        sharp.nodes[c1].loss = 90.0;
+        sharp.nodes[c2].loss = 90.0;
+        const auto hull = compute_convex_hull(sharp);
+        check(hull.blocks.size() == 1 && hull.blocks[0].size == 3, "Sharp chain single block");
+        close(hull.lower_bound(2), 30.0, "Sharp chain lower bound at k=2");
+        close(hull.integrality_gap_bound(2), 60.0, "Sharp chain integrality gap bound");
+        close(exact_allocate(sharp, AllocatedField::budget_for_splits(2)).loss, 90.0,
+              "Sharp chain exact loss at k=2 achieves integrality bound with equality");
+    }
 }
 
 void real_tree() {
@@ -106,9 +329,14 @@ void real_tree() {
         s, 3);
     check(t.nodes.size() == 585 && calls == 4680 && t.oracle_calls == calls,
           "Candidate accounting");
+    const auto diag = analyze_tree_gains(t);
+    const auto hull = compute_convex_hull(t);
+    check(diag.internal_nodes == 73 && hull.internal_nodes == 73, "Depth-3 internal count");
     for (auto k : {0u, 1u, 7u, 19u, 73u, 100u}) {
         const auto cap = AllocatedField::budget_for_splits(k);
-        for (auto a : {exact_allocate(t, cap), lookahead_allocate(t, cap, 1, false),
+        const auto exact = exact_allocate(t, cap);
+        check(hull.lower_bound(k) <= exact.loss + 1e-11, "Real tree lower bound exceeded exact");
+        for (auto a : {exact, gittins_allocate(t, cap), lookahead_allocate(t, cap, 1, false),
                        lookahead_allocate(t, cap, 4)}) {
             AllocatedField f(t, a);
             double loss = 0;
@@ -125,8 +353,12 @@ void real_tree() {
             rejects([&] { f.query({2, 0, 0}); });
         }
     }
-    check(calls == 4680, "Allocation queried oracle");
+    check(calls == 4680, "Allocation or bound computation queried oracle");
     rejects([&] { exact_allocate(t, 1); });
+    rejects([&] { gittins_allocate(t, 1); });
+    rejects([&] { hull.lower_bound_bytes(t, 1); });
+    rejects([&] { analyze_tree_gains(t, -1.0); });
+    rejects([&] { analyze_tree_gains(t, std::numeric_limits<double>::quiet_NaN()); });
     rejects([&] { lookahead_allocate(t, 1000, 0); });
     rejects([&] { CandidateTree bad([](Vec3) { return 0.; }, {}, 2); });
     rejects([&] { CandidateTree bad([](Vec3) { return 0.; }, s, 6); });
@@ -135,6 +367,15 @@ void real_tree() {
     });
     CandidateTree leaf([](Vec3 p) { return p.x; }, {{{0, 0, 0}, 0}}, 0);
     close(exact_allocate(leaf, 10000).loss, 0, "Depth-zero tree");
+    const auto leaf_diag = analyze_tree_gains(leaf);
+    const auto leaf_hull = compute_convex_hull(leaf);
+    check(leaf_diag.internal_nodes == 0 && leaf_diag.is_monotone_nonincreasing,
+          "Depth-zero diagnostics");
+    check(leaf_hull.blocks.empty() && leaf_hull.is_exact_breakpoint(0) &&
+              leaf_hull.is_exact_breakpoint(5),
+          "Depth-zero convex hull");
+    close(leaf_hull.lower_bound(5), 0.0, "Depth-zero lower bound");
+    close(gittins_allocate(leaf, 10000).loss, 0.0, "Depth-zero Gittins allocation");
 }
 
 void deduplicated_corners() {
@@ -251,6 +492,8 @@ int main() {
     try {
         exhaustive();
         unlock();
+        malformed_trees();
+        convex_hull_and_adversarial();
         real_tree();
         deduplicated_corners();
         std::cout << checks << " allocation checks passed\n";

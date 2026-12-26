@@ -25,10 +25,12 @@ prefix the paired command with e.g. `taskset -c 2` to select an available logica
 
 ## What is timed
 
-The baseline (or sole worker) samples one torus with tube radius 0.04. Both sides read the same
+The baseline (or sole worker) defaults to one torus with tube radius 0.04, and optional
+`--shape {torus,thin_box,double_sphere,sphere}` and `--feature <f>` arguments select other
+analytic shapes (use `matrix` to sweep a shape-by-budget grid). Both sides read the same
 4,096 fitting samples (seed 0) and 32,768 queries (seed 10000). Each stream mixes equal numbers
-of uniform and near-surface points with Gaussian noise σ = 0.02 on the latter. The sample files
-use the local native layout. Random draws can differ across standard libraries.
+of uniform and near-surface points with Gaussian noise σ = feature / 2 on the latter. The sample
+files use the local native layout. Random draws can differ across standard libraries.
 
 Each round launches one process per binary, alternating AB then BA. Both use the same method
 order within a round. The starting method rotates each round, so choose a multiple of four
@@ -61,3 +63,312 @@ this check. Use the accuracy studies separately to assess changed numerical beha
 hashes, input hashes and raw observations hash. Adjacent CMake cache flags and the current Git
 checkout are context only, especially for copied binaries. The `report` command checks hashes,
 order and matching results before regenerating the summary without running either binary.
+
+## Rebuild the historical comparison
+
+Use a full Git clone with the three commits below. From the repository root run
+
+```sh
+python scripts/cpu/compare_revisions.py runs/paired-history
+python scripts/cpu/compare_revisions.py runs/paired-native --native
+```
+
+Both commands extract the CMake file, headers and sources from each commit into a fresh
+output directory and build Release with two jobs. Add `--boost PATH` if CMake cannot
+find the directory containing `boost/`. On a shared machine, pass the same
+`--lock PATH` directory to each comparison, or use a pre-existing POSIX lock file for flock.
+The driver acquires it after both builds
+and releases it even if measurement fails. Each run writes `sources.json` with full
+commit and executable hashes and a `results/matrix_summary.csv` alongside per-cell
+manifests and raw observations. Where available, load1 records one-minute load before each worker.
+
+The first command uses the same multi-shape benchmark from `68ecded` on both sides.
+On `abc5b1d` it removes the two new constructor arguments to use the original
+corner evaluation. No library source is changed. The second command keeps both original
+executables intact and measures their common torus workload. To compare other compatible
+snapshots, specify `--baseline REF --candidate REF`.
+
+### Independent rebuild on 26 December 2026
+
+The first command above gave **64.67% lower packed q8 query time** on KenarAlienware
+(i9-10900K, Windows 11 x64, MSVC 19.44.35228.0 Release, CGAL off). This is the median
+of the 16 paired percentage changes, one per shape and cap. The middle half of the
+reductions was 62.44 to 66.87%, with a range of 59.78 to 68.78%. Each cell had 12 AB/BA rounds.
+All 64 method/cell prediction digests, byte counts and MAEs match the 25 December run.
+Results on other CPUs or compilers may differ.
+
+This machine was shared. Even the unchanged grid varied from -15.79% to +10.99% across
+cells, though its median change was +0.26%. The q8 improvement survived that noise in
+every cell. At the same byte cap q8 still took a median 1.81 times the grid query time.
+These are warm serial query timings on fixed synthetic inputs. They do not measure
+end-to-end runtime or a general improvement in accuracy.
+
+See the [rounds](cpu-v1/rebuild_rounds.csv), [summary with quartiles](cpu-v1/rebuild.csv)
+and [source and binary hashes](cpu-v1/rebuild_sources.json). The command writes these as
+`results/rounds.csv`, `results/matrix_summary.csv` and `sources.json`.
+
+## Recorded comparison: `abc5b1d` vs `8d19567`
+
+Measured on 25 December 2026 on an Intel Core i9-10900K (`Intel64 Family 6 Model 165 Stepping 5`,
+Windows x64) with MSVC 19.44.35228.0 Release builds (`SDF_WITH_CGAL=OFF`), 12 interleaved AB/BA
+rounds per case, 32,768 queries per batch. Every paired comparison verified identical bytes,
+checksum, MAE and per-query prediction SHA-256 across all rounds.
+
+Note on MSVC at `8d19567`: `SDF_USE_AVX2_DISPATCH` in `src/core/precision.cpp` only enabled the
+AVX2/FMA kernel under GCC and Clang. On MSVC, `8d19567` therefore exercises its SSE2 packed
+query kernel plus deduplicated candidate corner evaluations against `abc5b1d`'s scalar query and
+legacy corner evaluation.
+
+### Unmodified `cpu-v1` torus binaries (`abc5b1d` vs `8d19567`)
+
+Full CSV: [abc5b1d_vs_8d19567_torus_unmodified.csv](cpu-v1/abc5b1d_vs_8d19567_torus_unmodified.csv).
+
+| Cap | Method | Bytes | `abc5b1d` query (ns) | `8d19567` query (ns) | Paired query % [Q1, Q3] | Paired build % [Q1, Q3] | `8d19567` / grid |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 8 KiB | `grid` | 6,976 | 17.090 | 17.180 | +0.20% [-4.25, +6.20] | -0.36% [-1.54, +1.77] | 1.00x |
+| 8 KiB | `packed_f32` | 8,036 | 67.087 | 20.007 | -70.42% [-70.91, -69.06] | -3.59% [-6.66, -1.63] | 1.16x |
+| 8 KiB | `packed_q8` | 8,148 | 83.803 | 30.722 | -63.22% [-64.98, -62.02] | -9.21% [-13.97, -1.23] | 1.79x |
+| 16 KiB | `grid` | 13,564 | 16.971 | 17.125 | +1.19% [-1.07, +2.94] | +3.77% [-1.71, +9.85] | 1.00x |
+| 16 KiB | `packed_f32` | 16,228 | 78.001 | 22.639 | -71.10% [-71.53, -70.76] | -5.74% [-8.99, -2.86] | 1.32x |
+| 16 KiB | `packed_q8` | 16,356 | 94.463 | 32.234 | -65.75% [-66.54, -63.03] | -8.05% [-11.68, -6.26] | 1.88x |
+| 32 KiB | `grid` | 32,064 | 16.869 | 16.969 | +0.09% [-3.31, +2.87] | +1.27% [-1.08, +7.73] | 1.00x |
+| 32 KiB | `packed_f32` | 32,612 | 86.581 | 23.260 | -73.16% [-73.47, -71.63] | -3.26% [-7.83, -0.81] | 1.37x |
+| 32 KiB | `packed_q8` | 32,628 | 96.506 | 31.735 | -67.03% [-67.56, -66.72] | -7.88% [-12.57, -4.91] | 1.87x |
+| 64 KiB | `grid` | 62,564 | 17.877 | 17.581 | +0.39% [-1.39, +3.38] | -5.81% [-9.50, -1.08] | 1.00x |
+| 64 KiB | `packed_f32` | 65,380 | 91.995 | 24.405 | -73.78% [-74.03, -72.15] | -4.97% [-6.47, -1.11] | 1.39x |
+| 64 KiB | `packed_q8` | 65,460 | 104.466 | 34.717 | -66.72% [-67.51, -65.20] | -6.06% [-12.03, -5.12] | 1.97x |
+
+### Four-shape × four-budget matrix (`abc5b1d` core vs `8d19567` core, `feature = 0.04`)
+
+Both binaries link the unmodified `sdf_core` sources of `abc5b1d` (with legacy corner
+evaluation) and `8d19567` (with deduplicated corner evaluation) behind the multi-shape driver.
+Full 64-row CSV: [abc5b1d_vs_8d19567_matrix.csv](cpu-v1/abc5b1d_vs_8d19567_matrix.csv).
+
+| Shape | Cap | `grid` (ns) | `packed_q8` `abc5b1d` (ns) | `packed_q8` `8d19567` (ns) | Paired query % | Paired build % | `packed_q8` / `grid` | `grid` MAE | `packed_q8` MAE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `torus` | 8 KiB | 17.13 | 82.66 | 30.90 | -62.73% | -8.05% | 1.80x | 0.04171 | 0.02642 |
+| `torus` | 16 KiB | 17.31 | 93.93 | 32.21 | -65.75% | -8.07% | 1.86x | 0.01850 | 0.01786 |
+| `torus` | 32 KiB | 17.25 | 97.90 | 32.65 | -66.62% | -5.01% | 1.89x | 0.01588 | 0.01649 |
+| `torus` | 64 KiB | 17.39 | 104.26 | 34.35 | -67.06% | -10.19% | 1.98x | 0.00806 | 0.01480 |
+| `thin_box` | 8 KiB | 17.11 | 72.92 | 30.36 | -58.59% | -10.40% | 1.77x | 0.02951 | 0.01412 |
+| `thin_box` | 16 KiB | 17.25 | 80.87 | 31.38 | -61.41% | -8.87% | 1.82x | 0.00416 | 0.00783 |
+| `thin_box` | 32 KiB | 17.33 | 86.51 | 32.62 | -61.77% | -9.50% | 1.88x | 0.00950 | 0.00651 |
+| `thin_box` | 64 KiB | 18.11 | 100.02 | 34.92 | -65.16% | -3.74% | 1.93x | 0.00232 | 0.00516 |
+| `double_sphere` | 8 KiB | 17.00 | 82.03 | 30.93 | -62.29% | -5.04% | 1.82x | 0.01362 | 0.02594 |
+| `double_sphere` | 16 KiB | 17.05 | 95.63 | 32.47 | -66.07% | -6.18% | 1.90x | 0.00807 | 0.01127 |
+| `double_sphere` | 32 KiB | 17.08 | 99.37 | 33.28 | -66.58% | -4.49% | 1.95x | 0.00479 | 0.00915 |
+| `double_sphere` | 64 KiB | 18.28 | 109.12 | 34.91 | -67.87% | -7.93% | 1.91x | 0.00274 | 0.00716 |
+| `sphere` | 8 KiB | 17.85 | 80.33 | 29.69 | -63.18% | -6.83% | 1.66x | 0.00830 | 0.01907 |
+| `sphere` | 16 KiB | 16.89 | 92.52 | 33.26 | -64.09% | -6.39% | 1.97x | 0.00513 | 0.01038 |
+| `sphere` | 32 KiB | 17.62 | 99.91 | 33.79 | -65.78% | -7.12% | 1.92x | 0.00279 | 0.00659 |
+| `sphere` | 64 KiB | 17.54 | 106.93 | 35.42 | -66.93% | -6.40% | 2.02x | 0.00174 | 0.00484 |
+
+Across all 16 shape-budget cells, `8d19567` reduced `packed_q8` query time by 58.6% to 67.9%
+(median -65.8%) and construction time by 3.7% to 10.4% (median -7.5%) with identical outputs,
+while `grid` and `adaptive` controls remained within noise. Even after this gain, `packed_q8` on
+MSVC remained 1.66x to 2.02x slower per query than `grid`. Note also the accuracy caveat visible
+in the table: the uniform grid achieves the lowest overall distance MAE across smooth volumes
+(and whenever its lattice planes intersect a thin feature), whereas adaptive packed fields spend
+their cap on thin features that coarse grids can miss completely.
+
+## Provisional GCC historical comparison
+
+On a Ryzen 7 5700U (Linux x86-64, GCC 16.2.1, Release, CGAL off), `8d19567`
+reduced warm serial packed q8 time by **43.53%** against `abc5b1d`. The 16 shape
+and cap medians ranged from 38.00% to 49.71% lower. With baseline first the median
+reduction was 43.40%, and with candidate first it was 44.02%. The 16 KiB torus
+alone measured **42.94% lower**, with separate medians of 63.81 and 36.35 ns/query.
+The candidate's AVX2/FMA dispatch flag was set at runtime, verified in GDB at
+`main`. All 64 method and cell prediction hashes agreed between revisions.
+
+These are medians of within-round percentage changes, first within a cell and
+then across cells. A percentage computed from two separate timing medians can differ.
+The one-minute load was 17.32–21.93 on 16 logical CPUs. Treat the result as
+provisional. It describes the historical change already on main. The new branch
+requires a separate comparison against `8d19567`.
+
+```bash
+CXX=g++ CMAKE_GENERATOR=Ninja python scripts/cpu/compare_revisions.py runs/paired-history \
+  --boost "$BOOST" --lock "$LOCK"
+```
+
+See the [matrix](cpu-v1/gcc_history.csv), [raw rounds and load](cpu-v1/gcc_history_rounds.csv)
+and [source and executable hashes](cpu-v1/gcc_history_sources.json).
+
+## Floating-point agreement
+
+For the same field and valid input points, the supported CMake builds require
+bitwise equality between batch distances and a serial loop. The reference
+interpolator rounds each corner product before adding it to the accumulator.
+Explicit FMAs for decoding quantized values and computing dyadic coordinates
+remain intentional. Implicit fusion of the final weight multiplication and
+accumulation can change the rounded result.
+
+Ubuntu 26.04 GCC 15.2.0 has distinct generic amd64 and amd64v3 packages. In
+Release mode the generic compiler passed both tests before the fix. The v3
+compiler enables FMA by default and reproduced the two failures from
+[PR CI](https://github.com/Kxnar/sdf-budget-lab/actions/runs/52018862174).
+The packed single-leaf failure was also present in
+[main CI](https://github.com/Kxnar/sdf-budget-lab/actions/runs/50582663053).
+Before the fix the v3 grid loop contained eight fused multiply-add instructions.
+After the fix it contains none. The tests still compare all bits.
+
+Linking the `sdf_core` CMake target now applies `-ffp-contract=off` to GCC and
+Clang consumers as well as the library, because `interpolate` is inline. When
+compiling callers by hand, use the same option. Keep MSVC's precise floating-point
+mode. The guarantee assumes the default floating-point environment and excludes
+fast-math or overrides that permit reassociation. A fixed seed alone does not
+make different standard libraries generate identical inputs.
+
+## Matched serial and batch queries on Linux
+
+Use a completed `compare_revisions.py` matrix as input. The example uses a Bash shell,
+GCC, a fresh output directory and an existing lock file. Set `BOOST` to the include
+directory containing `boost/` and `LOCK` to the file shared with other timing jobs.
+The worker is compiled against both libraries so that the baseline needs no batch API.
+Use the same rounding policy on both sides. The archived baseline needs an
+explicit flag on FMA-enabled targets. This controls for rounding when measuring
+batch throughput. It does not retroactively change the historical runs above.
+
+```bash
+mkdir build-main-src
+git archive 8d19567 CMakeLists.txt src include | tar -x -C build-main-src
+cmake -S build-main-src -B build-main -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DCMAKE_CXX_FLAGS=-ffp-contract=off -DSDF_WITH_CGAL=OFF -DSDF_BOOST_HEADERS="$BOOST" \
+  -DCMAKE_CXX_COMPILER=g++
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DSDF_WITH_CGAL=OFF \
+  -DSDF_BOOST_HEADERS="$BOOST" -DCMAKE_CXX_COMPILER=g++
+cmake --build build-main --target sdf_compact -j2
+cmake --build build-release --target sdf_compact sdf_cpu_bench -j2
+g++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Ibuild-main-src/include src/apps/query_benchmark.cpp \
+  build-main/libsdf_{compact,core}.a -o build-main/query
+g++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Iinclude -DSDF_QUERY_BATCH \
+  src/apps/query_benchmark.cpp build-release/libsdf_{compact,core}.a -o build-release/query
+flock "$LOCK" python scripts/cpu/compare_queries.py runs/queries runs/paired-history/results \
+  build-main/query build-release/query
+```
+
+Each worker builds its field once, warms the serial loop, then runs one discarded round
+of each mode before 12 measured rounds in alternating forward and reverse order. The
+timer covers writing all 32,768 predictions to the same preallocated output array.
+Input conversion, output hashing and file I/O are outside the timer. Each output must
+match the worker's serial prediction bytes and all workers must agree within a cell.
+The `Vec3` and `Samples` batch calls each have a serial loop over the same input layout.
+The compact mesh cases use the torus fixture and the torus 8 KiB query stream for all
+five codecs. The codec number occupies the cap column for these rows. No memory cap
+is imposed on that mesh. These checks cover signed point distance, excluding ray events.
+
+`rounds.csv` records individual times, prediction hashes and one-minute system load.
+`summary.csv` reports median paired percentage changes, including separate medians for
+each order. Negative values mean lower elapsed time. Use `--study fields` or
+`--study compact` for a subset and `--serial-only` for two serial builds.
+
+### Compact traversal and rejected changes
+
+The Ryzen 7 5700U run used the GCC settings above and a single
+[2,048-triangle torus](../fixtures/torus.off). Changing compact traversal and
+vertex decoding reduced signed point-query time by **82.70%** at the median of
+the five paired codec medians. All 60 pairs favored the change. Every output
+matched the corresponding baseline byte for byte. The one-minute load ranged
+from 5.30 to 16.65, so the results are provisional. The
+[compact rounds](cpu-v1/gcc_compact_rounds.csv) cover the merged implementation
+before deleting an unused interval subtraction overload.
+
+| Codec | Baseline µs/query | Candidate µs/query | Paired reduction | Median load |
+|---|---:|---:|---:|---:|
+| f64 | 125.71 | 20.93 | 83.25% | 14.95 |
+| f32 | 117.96 | 20.47 | 82.65% | 12.24 |
+| q24 | 126.11 | 20.25 | 83.81% | 9.51 |
+| q28 | 123.00 | 21.28 | 82.70% | 7.54 |
+| xor32 | 127.42 | 39.48 | 69.45% | 5.86 |
+
+[Per-cell diagnostics](cpu-v1/gcc_query_diagnostics.csv) compare several packed
+variants against `8d19567`. The `merged` and `repeat` rows use the incoming
+Morton traversal with BMI2 deposits and breadth-first packing (`7e7646f` query
+code). The 8 KiB torus f32 serial loop took 231.93% and 219.00% longer. Its
+batches improved on that loop but lost to the original serial code.
+
+The `layout` control substitutes just the two breadth-first constructors into
+`8d19567`. The median serial changes were −0.03% for q8 and −0.32% for f32,
+with opposite signs in forward and reverse order for both. The `shifts` and
+`shifts-repeat` controls restore depth-first packing and replace deposits with
+lane-wise shifts. Serial q8 still took 8.01% and 8.63% longer. These temporary
+controls describe the implementation decision. Only the final implementation
+and the incoming merge are preserved in Git.
+
+The final branch retains the original packing and single-query implementations.
+Both `field.cpp.o` and `precision.cpp.o` matched the GCC baseline byte for byte.
+Batch dispatch lives in a separate translation unit and checks CPU support before
+using AVX2/FMA. Packed batches use the serial path for custom domains, incomplete
+groups and exceptionally deep trees. No new single-query speedup is claimed.
+
+### Initial GCC 16.2.1 batch comparison
+
+Two runs of the Linux command above used the same 16 input cells with
+`--study fields`, the worker at `4c097c8`, and separate fresh output directories.
+One-minute load ranged from 4.81 to 5.05 on the first run and 4.81 to 4.82 on
+the second. Each entry below gives the two runs' median paired reductions in
+ns/query. The control is a serial loop reading the same input type and writing
+the same output array. All 48 method/cell streams matched in both runs.
+[Raw timings, hashes and load](cpu-v1/gcc_batch_rounds.csv) include all 12
+rounds in each order-balanced run.
+
+| Field | Vec3 vs 8d19567 | Samples vs 8d19567 | Vec3 vs current serial | Samples vs current serial |
+|---|---:|---:|---:|---:|
+| Uniform grid | 65.80%, 66.58% | 66.84%, 66.07% | 66.65%, 66.41% | 65.51%, 65.84% |
+| Packed q8 | 43.04%, 43.36% | 44.87%, 46.12% | 44.30%, 44.37% | 44.92%, 45.44% |
+| Packed f32 | 41.38%, 40.80% | 43.76%, 43.06% | 40.69%, 40.03% | 42.75%, 42.44% |
+
+Against the historical serial loop, each batch mode had lower median time in
+every cell in both runs. On the 8 KiB torus, f32 serial time changed by +1.50%
+then −0.36%, while the Vec3 batch saved 40.07% then 39.71%. Order effects remain
+visible even between identical serial implementations. These results cover
+warm throughput on this CPU, with no guarantee for individual calls, other
+hardware, different query distributions or end-to-end application runtime.
+
+### Rerun after the rounding fix
+
+At `0ad771a`, both the Ubuntu 26.04 GCC 15.2.0 amd64v3 build and the Arch
+GCC 16.2.1 generic build passed the original bitwise tests. The table gives
+median paired reductions in warm Vec3 query time against `8d19567` compiled
+with the same rounding rule. This measures the benefit of batching on each
+compiler. It cannot isolate the cost of fixing a previously different answer.
+All four runs are provisional due to shared-host load.
+
+| Compiler and run | Grid | Packed q8 | Packed f32 | One-minute load |
+|---|---:|---:|---:|---:|
+| GCC 15.2.0 v3, first | 66.18% | 40.63% | 39.19% | 16.35–17.69 |
+| GCC 16.2.1, first | 68.10% | 28.91% | 26.81% | 15.52–16.35 |
+| GCC 15.2.0 v3, repeat | 66.49% | 32.10% | 33.70% | 15.32–15.70 |
+| GCC 16.2.1, repeat | 67.86% | 30.19% | 31.55% | 14.74–15.70 |
+
+All 13,824 observations matched the corresponding historical prediction hashes.
+Both batch APIs beat their matched serial controls at the median in all 16 cells
+on both compilers in both runs. The [cell summaries](cpu-v1/contraction_check.csv)
+include median load, hashes, forward and reverse order results, and the number of
+faster pairs out of 12. A negative change in the CSV denotes lower time.
+
+The serial grid and packed objects matched between revisions within each
+compiler. On the 8 KiB torus, f32 serial changes were +19.20% then −7.68% on v3
+and +0.64% then +0.06% on GCC 16.2.1. The corresponding Vec3 batches saved
+22.33% then 29.46% on v3 and 20.68% then 31.25% on GCC 16.2.1. The spread in
+serial controls illustrates why small differences should be treated cautiously.
+
+To reproduce, use the matched build instructions above twice with separate
+build directories. For the Ubuntu v3 compiler use `build-main-v3` and
+`build-fixed` in place of `build-main` and `build-release`. For the generic
+compiler use `build-main-generic` and `build-native`. Run the following instead
+of the last comparison command. Use the same GCC 16.2.1 inputs for both. The
+four-round matrix below prepares the inputs only. Each comparison uses the
+default 12 rounds. Run from Bash with `LOCK` set to the shared file.
+
+```bash
+flock "$LOCK" python scripts/cpu/cpu_bench.py matrix runs/inputs \
+  --exe build-native/sdf_cpu_bench --rounds 4
+for run in 1 2; do
+  flock "$LOCK" python scripts/cpu/compare_queries.py "runs/v3-$run" runs/inputs \
+    build-main-v3/query build-fixed/query --study fields
+  flock "$LOCK" python scripts/cpu/compare_queries.py "runs/generic-$run" runs/inputs \
+    build-main-generic/query build-native/query --study fields
+done
+```

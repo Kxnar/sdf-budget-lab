@@ -34,14 +34,19 @@ def interpolate(cells, x, y):
     raise ValueError((x, y))
 
 
+def read_fields(path):
+    text = path.read_text(encoding="utf-8")
+    fields = json.loads(text.removeprefix("const fields = ").removesuffix(";\n"))
+    result = {(f["shape"], f["budget"], (f["method"], f["precision"])): f for f in fields}
+    if len(result) != len(fields):
+        raise ValueError("Duplicate demo field")
+    return result
+
+
 class DemoTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        text = DATA.read_text(encoding="utf-8")
-        fields = json.loads(text.removeprefix("const fields = ").removesuffix(";\n"))
-        cls.fields = {(f["shape"], f["budget"], (f["method"], f["precision"])): f for f in fields}
-        if len(cls.fields) != len(fields):
-            raise ValueError("Duplicate demo field")
+        cls.fields = read_fields(DATA)
 
     def test_complete_menu_and_caption_claims(self):
         self.assertEqual(set(self.fields), set(itertools.product(SHAPES, BUDGETS, ENCODINGS)))
@@ -58,7 +63,10 @@ class DemoTests(unittest.TestCase):
                     self.assertTrue(all(f["correct"] == 128 for f in [grid, *trees]))
 
     def test_cells_and_native_probe_counts(self):
-        for key, field in self.fields.items():
+        self.check_cells(self.fields)
+
+    def check_cells(self, fields):
+        for key, field in fields.items():
             with self.subTest(key=key):
                 self.assertTrue(0 < field["bytes"] <= field["budget"])
                 self.assertTrue(0 < field["volume"] <= field["tail"] < math.inf)
@@ -95,7 +103,13 @@ class DemoTests(unittest.TestCase):
             generated = Path(tmp) / "fields.js"
             with generated.open("wb") as output:
                 subprocess.run([exporter], stdout=output, check=True)
-            self.assertEqual(sha(DATA), sha(generated))
+            # normal_distribution and shuffle can produce different fits for the same seed.
+            toolchain = subprocess.check_output([exporter, "--toolchain"], text=True).strip()
+            if toolchain == "Linux x86_64 GNU 16.2.1":
+                self.assertEqual(sha(DATA), sha(generated))
+            fields = read_fields(generated)
+            self.assertEqual(fields.keys(), self.fields.keys())
+            self.check_cells(fields)
             for shape in SHAPES:
                 out = Path(tmp) / shape
                 subprocess.run(
@@ -125,7 +139,7 @@ class DemoTests(unittest.TestCase):
                         for row in csv.DictReader(stream)
                     }
                 for cap, method in itertools.product(BUDGETS, METHODS):
-                    field = self.fields[shape, cap, (method, "f32")]
+                    field = fields[shape, cap, (method, "f32")]
                     volume = rows[cap, method, "uniform"]
                     self.assertEqual(field["bytes"], int(volume["representation_bytes"]))
                     self.assertAlmostEqual(field["volume"], float(volume["mae"]), places=9)
