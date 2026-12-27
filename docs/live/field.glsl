@@ -1,28 +1,14 @@
-// Decoders for the two payloads. tests/live.cjs reads both back and compares
-// them with the C++ decoders.
-//
-// The first five levels are indexed by a transient 32³ texture. Its entries
-// point into the actual PackedField payload, including any deeper branches.
-uniform highp usampler2D words;
-uniform highp usampler3D indexMap;
-// Red holds the 8-bit samples. Green holds the lowest sample of each grid cell,
-// worked out on upload so that the ray walk can skip cells without a crossing.
-uniform highp usampler3D grid;
-uniform vec2 gridRange;
-uniform int resolution;
-
+// Shared by both methods, then the plain grid. The solver's lookup is codec.glsl.
+// tests/live.cjs reads both decoders back and compares them with the C++ ones.
+// One trilinear cell: value = offset + scale * blend of the corner samples.
 struct Cell {
     vec3 low;
     float width;
-    // Values run from offset to offset + 255 scale. No value in a cell is below
-    // its lowest corner, so a cell with a positive one contains no surface.
-    float offset, scale, lowest;
+    float offset, scale;
+    // No value in the cell is below this, so a positive one means no surface.
+    float lowest;
     vec4 near, far;
 };
-
-uint word(uint address) {
-    return texelFetch(words, ivec2(address & 255u, address >> 8u), 0).r;
-}
 
 float interpolate8(vec4 a, vec4 b, vec3 t) {
     vec4 z = mix(a, b, t.z);
@@ -30,57 +16,15 @@ float interpolate8(vec4 a, vec4 b, vec3 t) {
     return mix(y.x, y.y, t.x);
 }
 
-vec4 unpack8(uint v) {
-    return vec4((uvec4(v) >> uvec4(0, 8, 16, 24)) & 255u);
-}
-
-uint locate(vec3 p, out vec3 uv, out float width, out float bytes) {
-    // Multiply before adding so a negative coordinate near zero stays on
-    // the correct side of a split plane.
-    vec3 q = p * 16.0;
-    ivec3 cell = clamp(ivec3(floor(q)) + 16, ivec3(0), ivec3(31));
-    uint entry = texelFetch(indexMap, cell, 0).r;
-    uint depth = (entry >> 16u) & 7u;
-    bytes = 20.0 + 144.0 * float(entry >> 19u);
-    uint address = entry & 65535u;
-    if (depth == 6u) {
-        // A branch at depth five. Follow its descriptors, at most to depth eight.
-        vec3 rest = q - vec3(cell - 16);
-        for (; depth < 9u; ++depth) {
-            rest *= 2.0;
-            ivec3 oct = min(ivec3(rest), ivec3(1));
-            rest -= vec3(oct);
-            uint next = word(address + uint(oct.x + 2 * oct.y + 4 * oct.z));
-            address = next >> 2u;
-            if ((next & 3u) != 0u) break;
-        }
-    }
-    width = 2.0 / float(1u << depth);
-    float halfN = 1.0 / width;
-    vec3 v = p * halfN;
-    uv = v - clamp(floor(v), vec3(-halfN), vec3(halfN - 1.0));
-    return address;
-}
-
-Cell adaptiveCell(vec3 p, out vec3 uv) {
-    Cell c;
-    float bytes;
-    uint a = locate(p, uv, c.width, bytes);
-    float n = 1.0 / c.width;
-    c.low = clamp(floor(p * n), vec3(-n), vec3(n - 1.0)) * c.width;
-    c.offset = uintBitsToFloat(word(a));
-    c.scale = uintBitsToFloat(word(a + 1u));
-    c.near = unpack8(word(a + 2u));
-    c.far = unpack8(word(a + 3u));
-    c.lowest = c.offset;
-    return c;
-}
-
-float adaptive(vec3 p) {
-    vec3 uv;
-    Cell c = adaptiveCell(p, uv);
+float valueIn(Cell c, vec3 uv) {
     return c.offset + c.scale * interpolate8(c.near, c.far, uv);
 }
+
+// Red holds the 8-bit samples. Green holds the lowest sample of each grid cell,
+// worked out on upload so that the ray walk can skip cells without a crossing.
+uniform highp usampler3D grid;
+uniform vec2 gridRange;
+uniform int resolution;
 
 float sampleGrid(ivec3 p) {
     return float(texelFetch(grid, p, 0).r);

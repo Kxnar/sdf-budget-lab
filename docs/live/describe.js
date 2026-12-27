@@ -44,7 +44,7 @@ export function values(result, model, fitMs) {
     return Object.fromEntries([
         ...flat("adaptive", method(adaptive)),
         ...flat("grid", method(grid)),
-        ["adaptive.leaves", adaptive.leaves.toLocaleString("en-US")],
+        ["adaptive.cells", adaptive.cells.toLocaleString("en-US")],
         ["grid.side", String(grid.side)],
         ["name", model.name],
         ["headline", headline(result, model.thin)],

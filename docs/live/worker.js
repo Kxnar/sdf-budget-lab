@@ -39,8 +39,7 @@ async function solve({ id, file, budget }) {
     const adaptive = method(api._field_data(), api._field_size(), 0);
     const grid = method(api._grid_data(), api._grid_size(), 1);
     grid.side = api._grid_side();
-    // A split replaces a 20-byte leaf by a 4-byte branch and eight leaves.
-    adaptive.leaves = 1 + 7 * ((adaptive.bytes - 20) / 144);
+    adaptive.cells = api._field_cells();
     if (Math.max(adaptive.bytes, grid.bytes) > budget) throw Error("Invalid field size.");
     postMessage({ type: "result", id, budget, total, adaptive, grid, fitMs, allocateMs }, [
         adaptive.data,

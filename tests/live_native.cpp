@@ -63,14 +63,14 @@ int main(int argc, char** argv) {
         Scene scene(source, id);
         for (int i = 3; i < argc; ++i) {
             const unsigned cap = std::stoul(argv[i]);
-            scene.allocate(cap);
+            scene.field->allocate(cap);
             scene.uniform(cap);
             const auto write = [&](const char* extension, const void* data, std::size_t size) {
                 std::ofstream file(out + argv[2] + "-" + argv[i] + extension, std::ios::binary);
                 file.exceptions(std::ios::badbit | std::ios::failbit);
                 file.write(static_cast<const char*>(data), size);
             };
-            write(".field", scene.field->data(), scene.field->payload_bytes());
+            write(".field", scene.field->data(), scene.field->size());
             write(".grid", scene.grid->data().data(), scene.grid->data().size());
             // One row per point: whole volume, then near the surface, then centres.
             std::vector<std::array<double, 6>> rows;

@@ -30,7 +30,7 @@ LIVE_API const char* fit_scene(unsigned id, const double* input, unsigned count)
 }
 
 LIVE_API void allocate_field(unsigned bytes) {
-    scene->allocate(bytes);
+    scene->field->allocate(bytes);
 }
 
 LIVE_API void build_grid(unsigned bytes) {
@@ -46,7 +46,11 @@ LIVE_API const unsigned char* field_data() {
 }
 
 LIVE_API unsigned field_size() {
-    return scene->field->payload_bytes();
+    return scene->field->size();
+}
+
+LIVE_API unsigned field_cells() {
+    return scene->field->cells();
 }
 
 LIVE_API const unsigned char* grid_data() {

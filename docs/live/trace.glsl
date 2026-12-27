@@ -16,13 +16,15 @@ float field(vec3 p) {
 // cell is a cubic, so its first crossing can be found without stepping. A hit is
 // the first point with a value below zero. No step can jump over a thin part.
 // `face` is set when a cell starts inside: its neighbour disagrees at that face.
-float cast(vec3 origin, vec3 ray, vec3 inverse, float t, float end, out vec3 face) {
+float walk(vec3 origin, vec3 ray, vec3 inverse, float t, float end, out vec3 face) {
     face = vec3(0.);
     vec3 entered = vec3(0.);
     for (int i = 0; i < 512 && t < end; ++i) {
         // Look up the cell just beyond the boundary.
         vec3 uv, p = clamp(origin + ray * (t + 1e-5), -1., 1.);
-        Cell c = useGrid ? gridCell(p, uv) : adaptiveCell(p, uv);
+        Cell c;
+        if (useGrid) c = gridCell(p, uv);
+        else c = adaptiveCell(p, uv);
         vec3 leave = (c.low + c.width * step(0., ray) - origin) * inverse;
         float next = min(min(leave.x, min(leave.y, leave.z)), end);
         if (c.lowest < 0. && next > t) {
@@ -31,7 +33,7 @@ float cast(vec3 origin, vec3 ray, vec3 inverse, float t, float end, out vec3 fac
             vec4 f;
             for (int k = 0; k < 4; ++k) {
                 vec3 q = from + along * float(k) / 3.;
-                f[k] = c.offset + c.scale * interpolate8(c.near, c.far, q);
+                f[k] = valueIn(c, q);
             }
             if (f.x < 0.) {
                 face = entered;
@@ -112,7 +114,7 @@ void main() {
     float t = max(entry.x,max(entry.y,entry.z));
     float end = min(exitT.x,min(exitT.y,exitT.z));
     vec3 face;
-    t = cast(origin, ray, inv, max(t, 0.), end, face);
+    t = walk(origin, ray, inv, max(t, 0.), end, face);
     if (t < 0.) {
         pixel = vec4(0.);
         return;
@@ -133,8 +135,8 @@ void main() {
     color += vec3(.085,.095,.13) * pow(1.-sky,4.);
     if (mode == 1) {
         vec3 uv;
-        float width, bytes;
-        locate(clamp(p + 1e-5*ray, -1., 1.),uv,width,bytes);
+        float width;
+        float bytes = cellCost(clamp(p + 1e-5*ray, -1., 1.), uv, width);
         // Scale the grid pen by the projection of each plane onto the surface.
         vec3 tangent = sqrt(max(1. - n*n,vec3(.024)));
         // On a face where two cells disagree, draw only that face's own outline.

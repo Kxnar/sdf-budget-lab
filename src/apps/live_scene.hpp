@@ -1,13 +1,12 @@
 #pragma once
+#include "live_codec.hpp"
 #include "live_geometry.hpp"
-#include "sdf/precision.hpp"
 #include <cstring>
 
 namespace live {
 constexpr unsigned max_budget = 128 * 1024;
 constexpr unsigned probe_count = 4096;
 constexpr double near_band = .02;
-using Progress = std::function<void(double)>;
 
 // A dense 8-bit grid. One float minimum and one float scale cover all samples,
 // so the payload is 8 + side cubed bytes.
@@ -75,14 +74,12 @@ struct Measures {
 };
 
 // One fitted object. Construction does all the work that depends on the object.
-// allocate() then solves for a budget from the finished tables.
+// field->allocate() then solves for a budget from the finished tables.
 struct Scene {
     Distance reference;
     std::vector<Vec3> centres;
     Samples volume, near;
-    std::unique_ptr<PrecisionTree> tree;
-    std::unique_ptr<PrecisionDP> solver;
-    std::unique_ptr<PackedField> field;
+    std::unique_ptr<Codec> field;
     std::map<std::size_t, ByteGrid> grids;
     const ByteGrid* grid{};
 
@@ -93,31 +90,12 @@ struct Scene {
         measurement_points();
         progress(.1);
         // The settings of src/apps/guarded_benchmark.cpp: 32,768 points, half of them
-        // near the surface with noise 0.02, then up to 4,096 parents per level to
-        // depth eight. Nothing depends on the object except the seed.
+        // near the surface with noise 0.02. Only the seed depends on the object.
         const auto training = training_points(reference, shape.surface, 32768, 912711 + id, .02);
         progress(.2);
-        constexpr double calls = 8. * (37449 + 8 * 3 * 4096);
-        unsigned done = 0;
-        const Distance counted = [&](Vec3 p) {
-            if (++done % 65536 == 0) {
-                progress(.2 + .65 * done / calls);
-            }
-            return reference(p);
-        };
-        tree = std::make_unique<PrecisionTree>(
-            PrecisionTree::sparse(counted, training, 8, 4096, LeafFit::gauss));
-        progress(.85);
-        // The wire format is the payload. Account for the ABI-dependent C++
-        // wrapper only when calling the library, on both native and wasm32.
-        solver =
-            std::make_unique<PrecisionDP>(*tree, max_budget + sizeof(PackedField), Encoding::q8);
+        field = std::make_unique<Codec>(reference, training, max_budget,
+                                        [&](double done) { progress(.2 + .8 * done); });
         progress(1);
-    }
-
-    void allocate(unsigned bytes) {
-        const auto allocation = solver->allocate(bytes + sizeof(PackedField));
-        field = std::make_unique<PackedField>(*tree, allocation);
     }
 
     void uniform(unsigned bytes) {
