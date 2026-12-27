@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-import fcntl
 import json
 import os
 import subprocess
@@ -73,6 +72,11 @@ def worker(args, cpu, indices):
                 with tempfile.TemporaryDirectory(dir=folder) as tmp:
                     command = ["taskset", "-c", str(cpu), "prlimit", "--as=1258291200", *cmd, tmp]
                     if action == "time":
+                        import fcntl
+
+                        if os.getloadavg()[0] >= 2.5:
+                            time.sleep(15)
+                            continue
                         with args.lock.open("a") as lock:
                             fcntl.flock(lock, fcntl.LOCK_EX)
                             result = subprocess.run(command)
@@ -105,12 +109,30 @@ def worker(args, cpu, indices):
 def collect(folder, dest):
     """Combine worker rows, inserting explicit no-fits. Exclude all timing."""
     controls, menu, rows = [], [], []
-    for shape in SHAPES:
+    binary = json.loads((folder / SHAPES[0] / "scan" / "job.json").read_text())["binary"]
+
+    def check_job(path, action, index, *params):
+        job = json.loads((path / "job.json").read_text())
+        require(
+            job["binary"] == binary
+            and job["args"] == ["final", action, str(index), *map(str, params)],
+            "Mixed run or changed job",
+        )
+
+    for index, shape in enumerate(SHAPES):
         base = folder / shape
+        check_job(base / "scan", "scan", index)
         sizes = read(base / "scan" / "sizes.csv")
         menu.extend({"shape": shape, **s} for s in sizes)
         controls.extend({"shape": shape, **c} for c in read(base / "scan" / "controls.csv"))
         for cap in CAPS:
+            check_job(
+                base / str(cap),
+                "cell",
+                index,
+                cap,
+                *(largest(sizes, cap, enc) for enc in ENCODINGS),
+            )
             raw = read(base / str(cap) / "rows.csv")
             methods = {r["method"]: r for r in raw}
             require(len(raw) == len(methods) and methods.keys() <= set(METHODS), "Invalid methods")
