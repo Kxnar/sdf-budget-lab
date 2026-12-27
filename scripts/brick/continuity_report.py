@@ -77,17 +77,21 @@ def targets(cells, pairs):
         )
     score, _ = record(cells, pairs, "fitted_grid_q8", "near_mean", OURS)
     wins = int(score.split("/")[0])
-    rows.append((
-        "Lower near error than the fitted grid in at least 90% of cases",
-        f"{wins} of {len(pairs)}",
-        wins >= 0.9 * len(pairs),
-    ))
+    rows.append(
+        (
+            "Lower near error than the fitted grid in at least 90% of cases",
+            f"{wins} of {len(pairs)}",
+            wins >= 0.9 * len(pairs),
+        )
+    )
     cost = median(record(cells, pairs, "brick", "near_mean", OURS)[1])
-    rows.append((
-        "Median near error at most 10% above version one",
-        f"{100 * (cost - 1):+.1f}%",
-        cost <= 1.10,
-    ))
+    rows.append(
+        (
+            "Median near error at most 10% above version one",
+            f"{100 * (cost - 1):+.1f}%",
+            cost <= 1.10,
+        )
+    )
     return rows
 
 

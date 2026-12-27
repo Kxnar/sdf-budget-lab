@@ -86,7 +86,7 @@ void main() {
         vec3 border = min(uv,1.-uv) * width / tangent;
         float nearest = min(border.x,min(border.y,border.z));
         float line = smoothstep(.08*pitch,1.04*pitch,nearest);
-        color = costColor(bytes) * (.5 + .85*tone);
+        color = costColor(bytes) * (.74 + .45*tone);
         color = mix(vec3(.03,.085,.16),color,.1+.9*line);
     }
     pixel = vec4(color,1.);
