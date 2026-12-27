@@ -515,6 +515,95 @@ std::vector<Vec3> boundary_points(const Box& box, unsigned cells) {
     return points;
 }
 
+void sparse_precision() {
+    const auto oracle = analytic_oracle("torus", 0.04);
+    const Distance truth = [&](Vec3 p) { return oracle->distance(p); };
+    const auto fit = sample_queries(*oracle, 4096, 53, 0.75, 0.02);
+    auto build = [&](unsigned depth, std::size_t limit, LeafFit mode) {
+        return PrecisionTree::sparse(truth, fit, depth, limit, mode);
+    };
+    rejects([&] { build(5, 32, LeafFit::vertices); });
+    rejects([&] { build(9, 32, LeafFit::vertices); });
+    rejects([&] { build(8, 4097, LeafFit::vertices); });
+    rejects([&] { build(8, 0, LeafFit::gauss); });
+    rejects([&] { build(8, 32, static_cast<LeafFit>(7)); });
+    rejects([&] { PrecisionTree::sparse(truth, {}, 8, 32, LeafFit::gauss); });
+    rejects([&] {
+        unsigned calls = 0;
+        PrecisionTree::sparse(
+            [&](Vec3 p) {
+                return ++calls > 8 ? std::numeric_limits<double>::infinity() : truth(p);
+            },
+            fit, 8, 32, LeafFit::gauss);
+    });
+    const Distance flat = [](Vec3) { return 0.0; };
+    auto empty = PrecisionTree::sparse(flat, {{{0, 0, 0}, 0}}, 8, 32, LeafFit::gauss);
+    check(empty.nodes.size() == 37449, "Zero residual must not expand");
+
+    for (auto mode : {LeafFit::vertices, LeafFit::gauss}) {
+        const auto tree = build(8, 32, mode);
+        check(tree.nodes.size() == 37449 + 8 * 32 * 3, "Bounded refinement");
+        check(tree.nodes.size() == tree.spatial.nodes.size() &&
+                  tree.spatial.physical_oracle_calls == tree.nodes.size() * 8,
+              "Sparse sampling cost");
+        std::vector<Vec3> probes;
+        // Exercise reachable deep descriptors, including points one ULP from deep faces.
+        for (const auto& sample : fit) {
+            auto p = sample.point;
+            std::size_t v = 0;
+            Box b;
+            unsigned depth = 0;
+            while (const auto first = tree.spatial.nodes[v].field.first_child) {
+                check(first > v && first + 7 < tree.nodes.size(), "Sparse child range");
+                v = first + b.descend(p);
+                ++depth;
+            }
+            check(depth <= 8, "Sparse depth bound");
+            if (depth == 8) {
+                probes.push_back(p);
+                for (int i = 0; i < 3; ++i) {
+                    Vec3 q = p;
+                    q[i] = b.lo[i];
+                    probes.push_back(q);
+                    q[i] = std::nextafter(q[i], -1.0);
+                    probes.push_back(q);
+                }
+            }
+        }
+        check(!probes.empty(), "No depth-eight probes");
+        const auto faces = boundary_points(Box{}, 256);
+        probes.insert(probes.end(), faces.begin(), faces.end());
+        for (auto enc : {Encoding::f32, Encoding::q8, Encoding::q16}) {
+            // Force the complete candidate topology, including all eight prefix branches.
+            PrecisionAllocation all;
+            for (const auto& node : tree.spatial.nodes) {
+                const bool split = node.field.first_child != 0;
+                all.choice.push_back(split ? Encoding::branch : enc);
+                all.branches += split;
+            }
+            const auto length = tree.nodes[0].corners[unsigned(enc) - 1].payload_bytes();
+            all.bytes =
+                sizeof(PackedField) + 4 * tree.nodes.size() + length * (1 + 7 * all.branches);
+            check_kernels(tree, all, probes);
+            all.bytes =
+                sizeof(PackedField) + std::size_t(std::numeric_limits<std::uint32_t>::max());
+            rejects([&] { PackedField invalid(tree, all); });
+            constexpr std::size_t cap = 384 * 1024;
+            const auto a = PrecisionDP(tree, cap, enc).allocate(cap);
+            const PackedField field(tree, a);
+            check(field.bytes() <= cap, "Sparse DP cap");
+            double loss = 0;
+            for (const auto& s : fit) {
+                const double expected = scalar_query_ref(tree, a, s.point);
+                check(same_bits(field.query(s.point), expected), "Sparse DP scalar reference");
+                const double error = (expected - truth(s.point)) / tree.spatial.domain.scale();
+                loss += error * error;
+            }
+            check(std::abs(loss - a.loss) < 1e-12, "Sparse DP oracle loss");
+        }
+    }
+}
+
 void packed_prefix_boundaries() {
     const Distance truth = [](Vec3 p) { return norm(p) - 0.5; };
     const PrecisionTree tree(truth, {{{0, 0, 0}, -0.5}}, 2);
@@ -684,6 +773,7 @@ int main() {
         topology();
         packed_query_exactness_and_edge_cases();
         packed_prefix_boundaries();
+        sparse_precision();
         packed_kernels_and_batches();
         deduplicated_precision_tree();
         std::cout << checks << " precision/surface checks passed\n";
