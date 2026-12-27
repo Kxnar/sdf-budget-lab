@@ -4,6 +4,7 @@ export const codecTextures = (gl) => [
     ["words", gl.TEXTURE_2D],
     ["indexMap", gl.TEXTURE_3D],
     ["layouts", gl.TEXTURE_2D],
+    ["costs", gl.TEXTURE_3D],
 ];
 
 // Kinds, as in src/core/brick.cpp: 0 is a branch, 1 a plane, then every side at
@@ -29,8 +30,11 @@ export function uploadField(gl, unit, buffer) {
     const put = [0, gl.RED_INTEGER, gl.UNSIGNED_INT];
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, 256, height, ...put, words);
+    const { map, costs } = survey(bytes);
     gl.activeTexture(gl.TEXTURE0 + unit + 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32UI, 32, 32, 32, ...put, addresses(bytes));
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32UI, 32, 32, 32, ...put, map);
+    gl.activeTexture(gl.TEXTURE0 + unit + 3);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, 8, 8, 8, 0, gl.RED, gl.FLOAT, costs);
     const table = new Float32Array(256 * 4);
     layouts.forEach(({ cells, bits, bytes }, i) => table.set([cells, bits, bytes], 4 * i));
     for (let i = 0; i < 256; i++) table[4 * i + 3] = 8 * 2 ** (-i / 12);
@@ -38,38 +42,47 @@ export function uploadField(gl, unit, buffer) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 1, 0, gl.RGBA, gl.FLOAT, table);
 }
 
-// For each cell of a 32³ grid: record offset, kind and depth. Records below depth
-// five are reached from the branch stored here.
-function addresses(bytes) {
+// Visit every record once and fill two tables.
+//   map    for each cell of a 32³ grid: record offset, kind and depth. Records below
+//          depth five are reached from the branch stored here.
+//   costs  the bytes stored for each cell of an 8³ grid. A leaf that is larger than
+//          one such region is shared out evenly between the regions it covers.
+export function survey(bytes) {
     const view = new DataView(bytes.buffer);
     const map = new Uint32Array(32 ** 3);
-    function visit(at, kind, depth, x, y, z) {
-        const span = 32 >> depth;
-        if (kind === 0 && depth < 5) {
+    const costs = new Float32Array(8 ** 3);
+    const fill = (table, side, value, corner, span) => {
+        const [x, y, z] = corner.map((v) => (v * side) / 32);
+        const width = Math.max(1, (span * side) / 32);
+        for (let k = z; k < z + width; k++) {
+            for (let j = y; j < y + width; j++) {
+                const row = side * (j + side * k);
+                table.fill(value, row + x, row + x + width);
+            }
+        }
+    };
+    // Returns the bytes of the record and everything below it.
+    function visit(at, kind, depth, corner) {
+        const span = 32 / 2 ** depth;
+        let total = layouts[kind].bytes;
+        if (depth === 5 || (kind && depth < 5)) {
+            fill(map, 32, (at | (kind << 20) | (depth << 28)) >>> 0, corner, span);
+        }
+        if (kind === 0) {
             let child = view.getUint32(at + 8, true);
             for (let c = 0; c < 8; c++) {
-                const half = span / 2;
                 const next = bytes[at + c];
-                visit(
-                    child,
-                    next,
-                    depth + 1,
-                    x + (c & 1) * half,
-                    y + ((c >> 1) & 1) * half,
-                    z + (c >> 2) * half,
-                );
+                const steps = [c & 1, (c >> 1) & 1, c >> 2];
+                const low = corner.map((v, k) => v + (steps[k] * span) / 2);
+                total += visit(child, next, depth + 1, low);
                 child += layouts[next].bytes;
             }
-            return;
         }
-        const entry = (at | (kind << 20) | (depth << 28)) >>> 0;
-        for (let k = z; k < z + span; k++) {
-            for (let j = y; j < y + span; j++) {
-                const row = 32 * (j + 32 * k);
-                map.fill(entry, row + x, row + x + span);
-            }
+        if (depth === 3 || (kind && depth < 3)) {
+            fill(costs, 8, total / 8 ** (3 - depth), corner, span);
         }
+        return total;
     }
-    visit(1, bytes[0], 0, 0, 0, 0);
-    return map;
+    visit(1, bytes[0], 0, [0, 0, 0]);
+    return { map, costs };
 }

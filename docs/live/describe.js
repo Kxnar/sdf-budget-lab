@@ -6,12 +6,14 @@ const share = (kept, total) => {
     return Math.min(99, Math.max(1, Math.round((100 * kept) / total))) + "%";
 };
 
+// Counts the known points inside the thin parts that stay inside the stored shape.
+// "Here" because the grid's share depends on where the object lies between its samples.
 export function headline({ budget, total, adaptive, grid }, thin) {
     const cap = budget / 1024 + " KiB";
     if (!total) return "Your mesh at " + cap + ".";
     const [a, b] = [share(adaptive.kept, total), share(grid.kept, total)];
-    if (a === b) return `At ${cap} both keep ${a} of ${thin}.`;
-    return `At ${cap} the solver keeps ${a} of ${thin} and the plain grid keeps ${b}.`;
+    if (a === b) return `At ${cap} both keep ${a} of the points inside ${thin}.`;
+    return `At ${cap} the solver keeps ${a} of the points inside ${thin}. The 8-bit grid keeps ${b} here.`;
 }
 
 export function errors({ adaptive, grid }) {
@@ -28,33 +30,30 @@ export function errors({ adaptive, grid }) {
     );
 }
 
-function time(ms) {
-    if (ms < 0.1) return "under 0.1 ms";
-    return ms < 1000 ? ms.toFixed(1) + " ms" : (ms / 1000).toFixed(1) + " s";
-}
+const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
 // Every value the page can show, by the name used in its data-value attributes.
-export function values(result, model, fitMs) {
-    const { total, adaptive, grid } = result;
-    const method = (m) => ({
-        bytes: m.bytes.toLocaleString("en-US"),
-        kept: total ? `${m.kept} / ${total}` : "",
-        near: m.near.toFixed(5),
-        volume: m.volume.toFixed(5),
-    });
-    const flat = (name, group) =>
-        Object.entries(group).map(([key, value]) => [name + "." + key, value]);
-    return Object.fromEntries([
-        ...flat("adaptive", method(adaptive)),
-        ...flat("grid", method(grid)),
-        ["adaptive.cells", adaptive.cells.toLocaleString("en-US")],
-        ["grid.side", String(grid.side)],
-        ["name", model.name],
-        ["headline", headline(result, model.thin)],
-        ["errors", errors(result)],
-        ["fit", time(fitMs)],
-        ["allocate", time(result.allocateMs)],
-    ]);
+export function values(result, model) {
+    const { total, adaptive, grid, plain, fitMs, solveMs } = result;
+    const text = {
+        name: model.name,
+        headline: headline(result, model.thin),
+        errors: errors(result),
+        "adaptive.leaves": adaptive.leaves.toLocaleString("en-US"),
+        "grid.side": String(grid.side),
+    };
+    for (const [name, method] of Object.entries({ adaptive, grid, plain })) {
+        text[name + ".bytes"] = method.bytes.toLocaleString("en-US");
+        text[name + ".kept"] = total ? `${method.kept} / ${total}` : "";
+        text[name + ".near"] = method.near.toFixed(5);
+        text[name + ".volume"] = method.volume.toFixed(5);
+    }
+    // Only an import is fitted on this device.
+    if (fitMs) {
+        text.fit = seconds(fitMs);
+        text.solve = seconds(solveMs);
+    }
+    return text;
 }
 
 // Which method is ahead on each measure: "adaptive", "grid" or "tie".

@@ -180,7 +180,9 @@ th:first-child,td:first-child { padding-left:0 }
 td { font: 16px var(--mono); white-space:nowrap }
 thead th { color:var(--muted); font-weight:400; font-size:13px; padding-top:0 }
 #fitting { display:none }
-[data-state=fitting] #fitting { display:grid; gap:8px }
+[data-state=loading] #fitting,[data-state=fitting] #fitting { display:grid; gap:8px }
+[data-state=loading] :is(#progress,#cancel) { display:none }
+#cancel { color:var(--blue); text-decoration:underline }
 [data-state=fitting] canvas,[data-state=unsupported] canvas { visibility:hidden }
 [data-winner=adaptive][data-value^=adaptive],[data-winner=grid][data-value^=grid] { font-weight:700 }
 #objects div { display:grid; grid-template-columns:repeat(6,1fr); margin:10px 0 12px; gap:4px }

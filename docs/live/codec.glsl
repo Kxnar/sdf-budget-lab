@@ -10,6 +10,8 @@ uniform highp usampler2D words;
 uniform highp usampler3D indexMap;
 // By kind: cells per side, bits per sample and record bytes. By step: its size.
 uniform highp sampler2D layouts;
+// Bytes stored for each cell of an 8³ grid, for the cost view.
+uniform highp sampler3D costs;
 
 uint word(uint address) {
     return texelFetch(words, ivec2(address & 255u, address >> 8u), 0).r;
@@ -139,10 +141,11 @@ float adaptive(vec3 p) {
     return planeAt(l, l.uv) + l.step * interpolate8(near, far, l.uv * side - cell);
 }
 
-// The cost view is not adapted to bricks yet.
+// The region is one cell of the 8³ grid in codec.js. The outline is the leaf's.
 float cellCost(vec3 p, out vec3 uv, out float width) {
     Leaf l = leafAt(p);
     uv = l.uv;
     width = l.width;
-    return 20.;
+    ivec3 region = clamp(ivec3(floor(p * 4.)) + 4, ivec3(0), ivec3(7));
+    return texelFetch(costs, region, 0).r;
 }

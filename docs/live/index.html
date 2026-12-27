@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-state="fitting" data-view="compare">
+<html lang="en" data-state="loading" data-view="compare">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>SDF Budget Lab · Live allocator</title>
         <meta
             name="description"
-            content="Drag a memory budget and compare a C++ octree solver with a plain grid of the same size."
+            content="Drag a memory budget and compare a C++ octree solver with an 8-bit grid of the same size."
         />
         <link rel="stylesheet" href="style.css" />
         <script type="module" src="app.js"></script>
@@ -59,7 +59,7 @@
                     </button>
                 </div>
                 <div id="split">
-                    <span>Solver</span><span>Plain grid</span>
+                    <span>Solver</span><span>8-bit grid</span>
                     <div
                         id="divider"
                         role="slider"
@@ -74,10 +74,10 @@
                 </div>
                 <div id="legend" hidden>
                     <span>Bytes per region</span>
-                    <span><i></i>20</span>
-                    <span><i></i>164</span>
-                    <span><i></i>308</span>
-                    <span><i></i>884+</span>
+                    <span><i></i>16</span>
+                    <span><i></i>64</span>
+                    <span><i></i>256</span>
+                    <span><i></i>1,024+</span>
                 </div>
                 <div id="caption">
                     <strong data-value="name">—</strong>
@@ -87,11 +87,12 @@
                     <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" /></svg>
                 </button>
                 <div id="fitting">
-                    <label id="progressText" for="progress">Fitting Thin ring…</label>
+                    <label id="progressText" for="progress">Loading Orbital rings…</label>
                     <progress id="progress" max="1" value="0"></progress>
+                    <button id="cancel">Cancel</button>
                 </div>
                 <p id="fallback" hidden>
-                    This view needs WebGL 2, WebAssembly and a worker.
+                    This view needs WebGL 2.
                     <a href="explorer/">Open the saved fields and slices</a>.
                 </p>
                 <noscript>Enable JavaScript for the live solver.</noscript>
@@ -109,8 +110,8 @@
                         id="budget"
                         type="range"
                         min="0"
-                        max="80"
-                        value="16"
+                        max="10"
+                        value="2"
                         aria-valuetext="8 KiB"
                     />
                     <div id="ticks" aria-hidden="true">
@@ -124,7 +125,7 @@
                             <tr>
                                 <td></td>
                                 <th scope="col">Solver</th>
-                                <th scope="col">Plain grid</th>
+                                <th scope="col">8-bit grid</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -134,7 +135,7 @@
                                 <td data-value="grid.bytes">—</td>
                             </tr>
                             <tr data-thin-only>
-                                <th scope="row">Thin parts kept</th>
+                                <th scope="row">Thin-part points still inside</th>
                                 <td data-value="adaptive.kept" data-measure="kept">—</td>
                                 <td data-value="grid.kept" data-measure="kept">—</td>
                             </tr>
@@ -151,20 +152,31 @@
                         </tbody>
                     </table>
                     <p>
-                        Both get the same limit. Lower error is better.
-                        <span data-thin-only>Thin parts are counted at points along their centre lines.</span>
+                        Both get the same limit and the same least-squares fit. Lower error is
+                        better.
+                        <span data-thin-only
+                            >The count is of known points inside the thin parts that stay inside the
+                            stored shape.</span
+                        >
+                        <span data-source="built-in"
+                            >These fields were computed beforehand by the native C++ solver and are
+                            loaded from a file.</span
+                        >
+                        <span data-source="import" hidden
+                            >Your mesh was fitted in this browser.</span
+                        >
                     </p>
                 </section>
                 <section id="objects">
                     <h2>Object</h2>
                     <div role="group" aria-label="Choose an object">
-                        <button data-object="ring" aria-pressed="true" title="Thin ring">
+                        <button data-object="ring" aria-pressed="false" title="Thin ring">
                             <svg viewBox="0 0 48 48">
                                 <ellipse cx="24" cy="24" rx="21" ry="12" />
                             </svg>
                             Ring
                         </button>
-                        <button data-object="orbits" aria-pressed="false" title="Orbital rings">
+                        <button data-object="orbits" aria-pressed="true" title="Orbital rings">
                             <svg viewBox="0 0 48 48">
                                 <circle cx="24" cy="24" r="5" />
                                 <ellipse
@@ -219,10 +231,12 @@
                         </button>
                     </div>
                     <p>
-                        The page opens on a thin ring at 8 KiB because thin parts are where the
-                        solver helps. The grid had the lower whole-volume error in all 36 measured
-                        cases. On the knot and the cube it also had the lower near-surface error at
-                        every measured budget.
+                        The page opens on three thin rings at 8 KiB because thin parts are where the
+                        solver helps most. In 12 moved and tilted positions the solver kept every
+                        point inside the rings. The 8-bit grid kept 56% to all of them. The solver
+                        has the lower error near the surface in all 66 saved cases. The grid has the
+                        lower whole-volume error in 24, including every object at 8 KiB. On the gear
+                        at 8 and 12 KiB it also keeps more thin-part points.
                     </p>
                     <button id="upload">
                         <svg viewBox="0 0 20 20">
@@ -241,46 +255,67 @@
                 <summary>How it works</summary>
                 <p>
                     A signed distance field stores the distance to a surface at each point. Negative
-                    values are inside. Both methods here store 8-bit samples and blend between them.
-                    The graphics card reads the packed bytes and draws every point where the value
-                    first drops below zero.
+                    values are inside. Both methods here store samples at the corners of small cells
+                    and blend between them. The graphics card reads the packed bytes and draws every
+                    point where the value first drops below zero.
                 </p>
                 <p>
-                    The solver is C++ compiled to WebAssembly. For each object it builds a tree of
-                    candidate cells and fits each cell from eight points inside it. A tree knapsack
-                    then picks which cells to split under the budget. The tree is fitted once, which
-                    took <span data-value="fit">—</span> on this device. Choosing the cells and
-                    packing them took <span data-value="allocate">—</span> for this budget and gave
-                    <span data-value="adaptive.cells">—</span> cells. All objects use the same
+                    The solver is written in C++. It divides space with an octree whose leaves are
+                    bricks. A brick is a block of 1 to 64 cells a side that share their corner
+                    samples, stored at 2 to 8 bits each. Bricks can have different sizes, so one
+                    brick can cover a large empty part while many small ones follow a thin part. The
+                    solver measures the error of many possible bricks and then picks the set with
+                    the lowest total error under the budget. Here it uses
+                    <span data-value="adaptive.leaves">—</span> bricks. All objects use the same
                     settings.
                 </p>
-                <p>
-                    The plain grid is the largest cube of 8-bit samples that fits the same budget.
-                    Here that is <span data-value="grid.side">—</span> samples per side. Bytes count
-                    the packed buffer of each method, without solver memory or GPU copies.
+                <p data-source="built-in">
+                    The fields for the six objects were computed beforehand by the native build of
+                    the solver, at 11 budgets. The page loads them from one file per object and does
+                    no fitting for them.
+                </p>
+                <p data-source="import" hidden>
+                    Your mesh was fitted by the same C++ code, compiled to WebAssembly. Fitting took
+                    <span data-value="fit">—</span> on this device. Choosing and packing the bricks,
+                    building both grids and measuring them took
+                    <span data-value="solve">—</span> for this budget.
                 </p>
                 <p>
-                    Thin parts kept counts known points on the centre lines of the thin parts that
-                    are still inside the shape. It does not check thickness, breaks between points
-                    or extra pieces. Errors are mean absolute differences from the source shape at
-                    4,096 points each, across a cube two units wide and within 0.02 of the surface.
-                    None of these points are used for fitting.
+                    The 8-bit grid is the largest cube of 8-bit samples that fits the same budget.
+                    Here that is <span data-value="grid.side">—</span> samples per side. Its samples
+                    get the same least-squares fit as the samples in a brick. A plain grid stores
+                    the exact distance at each sample point, rounded to 8 bits. With the same number
+                    of samples it has an error of <span data-value="plain.near">—</span> near the
+                    surface and <span data-value="plain.volume">—</span> over the whole volume<span
+                        data-thin-only
+                        >, and <span data-value="plain.kept">—</span> thin-part points still
+                        inside</span
+                    >.
                 </p>
                 <p>
-                    Each cell is fitted on its own, so neighbouring cells can disagree where they
-                    meet. That shows as steps, gaps or loose fragments, mostly at low budgets. The
-                    gear shows it most. They are part of the stored field, so the page draws them as
-                    they are.
+                    Bytes count the packed buffer of each method, without solver memory or GPU
+                    copies. Thin-part points are known points inside the thin parts of the original
+                    shape, mostly on centre lines. The page counts those that are still inside the
+                    stored shape. The count does not check thickness, breaks between points or extra
+                    pieces. Errors are mean absolute differences from the original at 4,096 points
+                    each, across a cube two units wide and within 0.02 of the surface. None of these
+                    points are used for fitting.
                 </p>
                 <p>
-                    The result for the grid also depends on where its samples land. The ring lies
-                    flat at the middle height. A grid with an even number of samples per side has
-                    none at that height, so it can miss the ring completely while a slightly smaller
-                    grid keeps some of it.
+                    Each brick is fitted on its own, so neighbouring bricks can disagree where they
+                    meet. That shows as steps, gaps or loose fragments. The gear and the cube show
+                    it most. They are part of the stored field, so the page draws them as they are.
                 </p>
                 <p>
-                    In Cell cost, lines outline cells. Colour shows the bytes used by each region at
-                    the third level of the tree. A split adds 144 bytes and a cell takes 20.
+                    The grid's result also depends on where its samples land. At 4, 6 and 8 KiB it
+                    keeps 758, 286 and 428 of the 768 points in the orbital rings. The rings were
+                    also moved and tilted at 8 KiB. In one of the 12 positions the grid kept every
+                    point, and in the others it lost some.
+                </p>
+                <p>
+                    In Cell cost, lines outline the bricks. Colour shows how many bytes are stored
+                    for each of 512 equal regions of the cube. A region can hold many small bricks,
+                    and a brick that covers several regions is shared out between them.
                 </p>
                 <p>
                     For your own mesh, use a closed one with consistent face directions, up to 4 MiB

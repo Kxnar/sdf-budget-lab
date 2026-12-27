@@ -3,16 +3,27 @@
 
 // The solver's stored field, from fitting to queries. Everything that depends on
 // how a leaf is encoded is in this file and in docs/live/codec.js and codec.glsl.
-// To try another encoding, keep these members and replace the three files.
+// To try another encoding, keep these names and replace the three files.
 namespace live {
 using namespace sdf;
 using Progress = std::function<void(double)>;
 
+// Built from the packed bytes alone, with query(p) and payload().
+using StoredField = BrickField;
+
+inline std::size_t leaf_count(const StoredField& field) {
+    return field.leaves().size();
+}
+
+// The leaves' least-squares fit applied to one lattice, x fastest. The grid that
+// the page compares against gets these samples.
+inline std::vector<double> fitted_samples(const Distance& source, std::size_t side) {
+    return fit_brick_samples(source, {}, side - 1);
+}
+
 class Codec {
     Distance source;
     BrickTree tree;
-    std::unique_ptr<BrickField> field;
-    unsigned leaves{};
 
     static BrickTree fit(const Distance& source, const Samples& training,
                          const Progress& progress) {
@@ -32,31 +43,13 @@ class Codec {
     static constexpr unsigned training_count = 131072;
 
     // The slow part, once per object.
-    Codec(const Distance& f, const Samples& training, std::size_t, const Progress& progress)
+    Codec(const Distance& f, const Samples& training, const Progress& progress)
         : source(f), tree(fit(f, training, progress)) {}
 
-    // Once per budget.
-    void allocate(std::size_t bytes) {
+    // Once per budget. Goes through the payload, so queries use only the stored bytes.
+    StoredField allocate(std::size_t bytes) const {
         const auto plan = brick_allocate(tree, bytes);
-        // Read the payload back, so queries use only the stored bytes.
-        field = std::make_unique<BrickField>(BrickField(source, tree, plan).payload(), tree.domain);
-        leaves = field->leaves().size();
-    }
-
-    double query(Vec3 p) const {
-        return field->query(p);
-    }
-
-    const unsigned char* data() const {
-        return field->payload().data();
-    }
-
-    std::size_t size() const {
-        return field->payload_bytes();
-    }
-
-    unsigned cells() const {
-        return leaves;
+        return StoredField(BrickField(source, tree, plan).payload(), tree.domain);
     }
 };
 } // namespace live

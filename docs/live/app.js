@@ -4,7 +4,7 @@
 import { createEngine } from "./engine.js";
 import { renderer } from "./render.js";
 import { values, winners } from "./describe.js";
-import { objects, imported, opening, steps, budgetAt, stepAt } from "./objects.js";
+import { objects, imported, opening, budgets } from "./objects.js";
 
 const $ = (id) => document.getElementById(id);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -15,11 +15,11 @@ const camera = { yaw: 0, tilt: 0, zoom: 2, shift: 0, divider: 0.5, view: opening
 
 let gpu, engine, frame, settle, rotating;
 let model = objects[opening.object];
-let shown = null; // { result, model, fitMs } for the field on screen.
+let shown = null; // { result, model } for the fields on screen.
 
 const setState = (state) => {
     root.dataset.state = state;
-    $("stage").setAttribute("aria-busy", String(state === "fitting" || state === "updating"));
+    $("stage").setAttribute("aria-busy", String(!["ready", "failed"].includes(state)));
 };
 
 // Drawing
@@ -47,65 +47,75 @@ function setView(view) {
     draw();
 }
 
-// Solving
+// Choosing what to show
 
-function solve() {
-    const budget = budgetAt(slider.valueAsNumber);
+function request() {
+    const budget = budgets[slider.valueAsNumber];
     for (const el of all('[data-value="budget"]')) el.textContent = budget / 1024;
     slider.setAttribute("aria-valuetext", budget / 1024 + " KiB");
-    slider.style.setProperty("--filled", (100 * slider.valueAsNumber) / steps + "%");
-    if (root.dataset.state !== "fitting") setState("updating");
+    slider.style.setProperty("--filled", (100 * slider.valueAsNumber) / slider.max + "%");
+    if (model === shown?.model) setState("updating");
+    else if (!model.file) wait("loading", `Loading ${model.name}…`);
     engine?.request(model, budget);
 }
 
-function markObject(chosen) {
-    for (const el of all("[data-object]")) {
-        el.setAttribute("aria-pressed", String(objects[el.dataset.object] === chosen));
-    }
-}
-
 function choose(next) {
-    if (next === model) return;
+    if (next === model && root.dataset.state !== "failed") return;
     model = next;
     $("error").hidden = true;
-    markObject(next);
+    for (const el of all("[data-object]")) {
+        el.setAttribute("aria-pressed", String(objects[el.dataset.object] === next));
+    }
     // Reading a file comes before the first progress message.
     if (next.file) progress(0, next);
-    solve();
+    request();
+}
+
+function wait(state, text) {
+    setState(state);
+    $("progressText").textContent = text;
 }
 
 function progress(done, { name }) {
     if (root.dataset.state !== "fitting") {
-        setState("fitting");
         for (const el of all("[data-value]:not([data-value=budget])")) el.textContent = "—";
         for (const el of all("[data-winner]")) el.dataset.winner = "tie";
     }
+    wait("fitting", `Fitting ${name}… ${Math.round(100 * done)}%`);
     $("progress").value = done;
-    $("progressText").textContent = `Fitting ${name}… ${Math.round(100 * done)}%`;
 }
 
-function show(result, from, latest) {
+function show(result, from) {
     const changed = shown?.model !== from;
-    shown = { result, model: from, fitMs: result.fitMs || shown?.fitMs || 0 };
+    shown = { result, model: from };
     gpu.upload(result);
-    for (const [name, text] of Object.entries(values(result, from, shown.fitMs))) {
+    for (const [name, text] of Object.entries(values(result, from))) {
         for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
     }
     const ahead = winners(result);
     for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
-    // An import has no known thin parts, so hide what counts them.
+    // An import has no known thin parts and no field file.
     for (const el of all("[data-thin-only]")) el.hidden = !result.total;
-    setState(latest ? "ready" : "updating");
+    for (const el of all("[data-source]")) {
+        el.hidden = (el.dataset.source === "import") !== Boolean(from.file);
+    }
+    setState("ready");
     if (changed) resetCamera();
     else draw(true);
 }
 
-function reject(message) {
-    $("error").textContent = message;
+// Return to what was on screen, or to the opening object if nothing was yet.
+function goBack() {
+    choose(shown?.model ?? objects[opening.object]);
+}
+
+function failed(error, from) {
+    if (shown || from.file) goBack();
+    else wait("failed", "");
+    $("error").textContent = from.file
+        ? error.message
+        : `Could not load ${from.name}. ${error.message}`;
     $("error").hidden = false;
-    model = shown?.model ?? objects[opening.object];
-    markObject(model);
-    solve();
 }
 
 function unsupported(reason) {
@@ -151,7 +161,8 @@ function onKeys(element, keys) {
 }
 
 function listen() {
-    slider.oninput = solve;
+    slider.oninput = request;
+    $("cancel").onclick = goBack;
     $("reset").onclick = resetCamera;
     for (const el of all("[data-object]")) el.onclick = () => choose(objects[el.dataset.object]);
     for (const el of all("button[data-view]")) el.onclick = () => setView(el.dataset.view);
@@ -216,21 +227,20 @@ function listen() {
 }
 
 async function start() {
-    if (!window.WebAssembly || !window.Worker) return unsupported();
-    slider.max = steps;
-    slider.value = stepAt(opening.budget);
-    markObject(model);
-    progress(0, model);
+    slider.max = budgets.length - 1;
+    slider.value = budgets.indexOf(opening.budget);
     listen();
-    // Start fitting at once. The shaders compile in the meantime.
+    // Load the first fields while the shaders compile.
     const drawing = renderer(canvas);
     engine = createEngine({
+        budgets,
         onprogress: progress,
-        onreject: reject,
-        onfail: unsupported,
-        onresult: (...result) => drawing.then(() => show(...result)),
+        onresult: (result, from) => {
+            drawing.then(() => from === model && engine && show(result, from)).catch(unsupported);
+        },
+        onerror: failed,
     });
-    solve();
+    request();
     gpu = await drawing;
     canvas.addEventListener("webglcontextlost", unsupported);
     new ResizeObserver(() => draw()).observe(canvas);

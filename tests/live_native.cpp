@@ -1,6 +1,7 @@
-// Rebuild one object natively and write out everything the browser check compares.
-// Arguments: output directory, object number, budgets. Object 6 is a mesh, read
-// from <directory>/mesh.f64 as nine coordinates per triangle.
+// Decode stored payloads natively at every measurement point, for tests/live.cjs.
+// Arguments: directory, object number, budgets. For each budget it reads
+// <number>-<budget>.field and .grid from the directory and writes .points there.
+// Object 6 is a mesh, read from mesh.f64 as nine coordinates per triangle.
 #include "../src/apps/live_scene.hpp"
 #include <fstream>
 #include <iostream>
@@ -49,6 +50,14 @@ Shape read_mesh(const std::string& path) {
     in.read(reinterpret_cast<char*>(coords.data()), coords.size() * sizeof(double));
     return mesh(coords.data(), in.gcount() / (9 * sizeof(double)));
 }
+
+std::vector<unsigned char> read(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error("Cannot read " + path);
+    }
+    return {std::istreambuf_iterator<char>(in), {}};
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -60,37 +69,33 @@ int main(int argc, char** argv) {
         const unsigned id = std::stoul(argv[2]);
         const Shape source = id == mesh_id ? read_mesh(out + "mesh.f64") : shape(id);
         check_training(source, id);
-        Scene scene(source, id);
+        const Probes probes(source);
         for (int i = 3; i < argc; ++i) {
-            const unsigned cap = std::stoul(argv[i]);
-            scene.field->allocate(cap);
-            scene.uniform(cap);
-            const auto write = [&](const char* extension, const void* data, std::size_t size) {
-                std::ofstream file(out + argv[2] + "-" + argv[i] + extension, std::ios::binary);
-                file.exceptions(std::ios::badbit | std::ios::failbit);
-                file.write(static_cast<const char*>(data), size);
-            };
-            write(".field", scene.field->data(), scene.field->size());
-            write(".grid", scene.grid->data().data(), scene.grid->data().size());
+            const std::string base = out + argv[2] + "-" + argv[i];
+            const StoredField field(read(base + ".field"));
+            const ByteGrid grid(read(base + ".grid"));
+            const auto plain = ByteGrid::plain(probes.reference, std::stoul(argv[i]));
             // One row per point: whole volume, then near the surface, then centres.
             // The last two values are at the float32 position that a GPU can be given.
             // It differs only for centre points, which can lie on a cell face.
-            std::vector<std::array<double, 8>> rows;
+            std::vector<std::array<double, 9>> rows;
             const auto add = [&](Vec3 p, double distance) {
                 const Vec3 q{float(p.x), float(p.y), float(p.z)};
-                rows.push_back({p.x, p.y, p.z, distance, scene.field->query(p),
-                                scene.grid->query(p), scene.field->query(q), scene.grid->query(q)});
+                rows.push_back({p.x, p.y, p.z, distance, field.query(p), grid.query(p),
+                                plain.query(p), field.query(q), grid.query(q)});
             };
-            for (const auto& s : scene.volume) {
+            for (const auto& s : probes.volume) {
                 add(s.point, s.distance);
             }
-            for (const auto& s : scene.near) {
+            for (const auto& s : probes.near) {
                 add(s.point, s.distance);
             }
-            for (const auto& p : scene.centres) {
-                add(p, scene.reference(p));
+            for (const auto& p : probes.centres) {
+                add(p, probes.reference(p));
             }
-            write(".points", rows.data(), rows.size() * sizeof(rows[0]));
+            std::ofstream file(base + ".points", std::ios::binary);
+            file.exceptions(std::ios::badbit | std::ios::failbit);
+            file.write(reinterpret_cast<const char*>(rows.data()), rows.size() * sizeof(rows[0]));
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

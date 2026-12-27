@@ -96,9 +96,10 @@ vec3 normalAt(vec3 p) {
 vec3 costColor(float bytes) {
     vec3 blue = vec3(.125,.29,.65), green = vec3(.06,.76,.77);
     vec3 yellow = vec3(1.,.825,.37), red = vec3(1.,.29,.145);
-    float v = log2(bytes / 20.);
-    return mix(mix(mix(blue, green, smoothstep(0.,3.1,v)),
-               yellow,smoothstep(3.1,4.,v)),red,smoothstep(4.,5.4,v));
+    // One colour every two doublings, from 16 bytes to 1,024.
+    float v = log2(max(bytes, 16.) / 16.);
+    return mix(mix(mix(blue, green, smoothstep(0.,2.,v)),
+               yellow,smoothstep(2.,4.,v)),red,smoothstep(4.,6.,v));
 }
 
 void main() {
