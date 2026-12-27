@@ -18,6 +18,7 @@ from nanovdb_study import (
     METHODS,
     SETS,
     SHAPES,
+    SPARSE,
     read,
     select,
     verify_band,
@@ -57,8 +58,37 @@ class NanoStudyTests(unittest.TestCase):
             verify_band(volume, volume[:0], grids, "sphere")
 
     def test_published_cells(self):
-        folder = ROOT / "docs" / "nanovdb"
-        sizes = read(folder / "sizes.csv")
+        self.check_table(ROOT / "docs" / "nanovdb", METHODS)
+
+    def test_sparse_replay(self):
+        folder = ROOT / "docs" / "sparse-precision"
+        self.check_table(folder, METHODS + SPARSE)
+        rows = read(folder / "cells.csv")
+        old = read(ROOT / "docs/nanovdb/cells.csv")
+        baseline = [r for r in rows if r["method"] in METHODS]
+        self.assertEqual(len(baseline), len(old))
+        for a, b in zip(old, baseline):
+            for k in ("bytes", "queries_sha256", "predictions_sha256", "mae", "max_abs"):
+                self.assertEqual(a[k], b[k])
+
+        def key(r):
+            return r["shape"], r["kib"], r["method"]
+
+        fields = [key(r) for r in rows if r["status"] == "ok" and r["dataset"] == "near"]
+        builds = read(folder / "builds.csv")
+        self.assertEqual(fields, [key(r) for r in builds])
+        for b in builds:
+            self.assertTrue(0 < float(b["seconds"]) < 60)
+            for k in ("load_before", "load_after"):
+                self.assertTrue(0 <= float(b[k]) < 2.5)
+            if b["method"] in SPARSE:
+                n = int(b["candidates"])
+                self.assertTrue(37449 <= n <= 135753)
+                self.assertEqual(8 * n, int(b["oracle_calls"]))
+                self.assertLessEqual(1 + 8 * int(b["branches"]), n)
+
+    def check_table(self, folder, methods):
+        sizes = read(ROOT / "docs/nanovdb/sizes.csv")
         self.assertEqual(len(sizes), len(SHAPES) * len(MENU))
         cells = read(folder / "cells.csv")
         rounds = defaultdict(list)
@@ -72,11 +102,11 @@ class NanoStudyTests(unittest.TestCase):
                 for dataset in SETS:
                     key = shape, cap, dataset
                     passes = rounds.pop(key, [])
-                    active = [m for m in METHODS if m not in chosen or chosen[m][0]]
-                    if dataset == "band" and len(active) == 2:
+                    active = [m for m in methods if m not in chosen or chosen[m][0]]
+                    if dataset == "band" and not any(m in chosen for m in active):
                         active = []
                     verify_order(passes, active)
-                    for method in METHODS:
+                    for method in methods:
                         row = cells.pop(0)
                         self.assertEqual((row["shape"], int(row["kib"]), row["dataset"]), key)
                         self.assertEqual(row["method"], method)
