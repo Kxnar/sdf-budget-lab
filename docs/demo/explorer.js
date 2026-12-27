@@ -281,12 +281,12 @@ pair.addEventListener("keydown", (event) => {
     event.preventDefault();
     inspect();
 });
-document.addEventListener("change", update);
+byId("slices").addEventListener("change", update);
 byId("reset").addEventListener("click", () => {
-    for (const input of document.querySelectorAll("input")) input.checked = input.defaultChecked;
+    for (const input of byId("slices").querySelectorAll("input")) input.checked = input.defaultChecked;
     clearProbe();
     x = 0.55;
     y = 0;
     update();
 });
-update();
+if (!byId("slices").hidden) update();

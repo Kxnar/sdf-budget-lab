@@ -1,10 +1,21 @@
 # SDF Budget Lab
 
-How should you spend 32 KiB to preserve a thin 3D shape?
+![The 32 KiB washer passes the mesh check, but red rays miss its edges.](docs/ray-view.png)
 
-**[Try it in your browser](https://kxnar.github.io/sdf-budget-lab/).** Watch the ring vanish and
-come back as you change the budget. The [demo notes](docs/demo/README.md) explain how to
-regenerate its fields. You can also open `docs/demo/index.html` offline.
+**[Turn the shapes in your browser](https://kxnar.github.io/sdf-budget-lab/).**
+Drag the washer to see which rays miss. Switch to the thin ring and move the grid
+from 32 to 96 KiB to bring it back. The [demo notes](docs/demo/README.md) explain how
+to regenerate the fields and open the explorer offline.
+
+The [guarded fit](docs/guarded.md) passed all 96 mesh checks, but missed 246 rays
+where the original fit missed 38. The explorer counts rays from your current
+view separately.
+
+A [closer check of surface crossings](docs/generalization-v2-current-interpretation.md)
+overturned 15 earlier passes. The rounded box still passed at 196,500 bytes on all
+five seeds, 25% less storage than the strongest tested 8-bit baseline.
+
+## How should you spend 32 KiB to preserve a thin 3D shape?
 
 A C++17 solver decides where to add detail and how many bits to spend per sample.
 Python experiments measure average error, tail risk and CPU query time.
@@ -154,12 +165,10 @@ ordinary ones, by 24.9% and 21.1%.
 <details>
 <summary>What held up on unseen shapes and real meshes?</summary>
 
-On a held-out rounded box, the adaptive field passed the distance,
-feature, width and topology checks using **25.0% fewer bytes** than the strongest tested
-8-bit baseline across five fitting seeds. All three evaluable real meshes failed the combined
-checks. A [stricter audit](docs/generalization-v2-current-interpretation.md) later overturned
-15 passes at larger budgets. The rounded-box saving held up. The
-[original report](docs/generalization-v1/report.md) is kept as a record from before that audit.
+The [original study](docs/generalization-v1/report.md) tested analytic shapes and real
+meshes. All three evaluable real meshes failed the combined checks. The
+[reassessment](docs/generalization-v2-current-interpretation.md) also found surface
+crossings that the fixed-step scan had missed, including on the rounded box at 1 MiB.
 
 A [follow-up on four new meshes](docs/generalization-v2/final/report.md) kept the triangles
 and quantised their vertex coordinates to 24 bits. On the three meshes with reliable references,

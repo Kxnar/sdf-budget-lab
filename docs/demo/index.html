@@ -5,6 +5,8 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>SDF Budget Lab · Field explorer</title>
         <link rel="stylesheet" href="style.css" />
+        <script defer src="trace.js"></script>
+        <script defer src="scene.js"></script>
         <script defer src="fields.js"></script>
         <script defer src="explorer.js"></script>
     </head>
@@ -20,11 +22,99 @@
                 </svg>
                 SDF Budget Lab
             </div>
-            <span class="source">Precomputed C++ fields · Seed 0</span>
-            <a href="#notes">How it works ↓</a>
+            <nav aria-label="Explorer view" hidden>
+                <button type="button" id="show-rays" aria-pressed="true">3D rays</button>
+                <button type="button" id="show-slices" aria-pressed="false">Slices</button>
+            </nav>
+            <a id="how" href="#notes">How it works ↓</a>
         </header>
         <main>
             <noscript>Enable JavaScript to compare the precomputed fields.</noscript>
+            <section id="rays" hidden aria-labelledby="ray-title">
+                <div class="ray-top">
+                    <h1 id="ray-title">Where do the rays miss?</h1>
+                    <div class="ray-actions">
+                        <button id="typical" type="button">Typical view</button>
+                        <button id="restore" type="button" aria-label="Reset 3D view">↺ Reset</button>
+                    </div>
+                </div>
+                <div class="lab">
+                    <div class="instruments">
+                        <fieldset>
+                            <legend>Shape</legend>
+                            <div class="switch">
+                                <label><input type="radio" name="solid" value="washer" checked /><span>Washer</span></label>
+                                <label><input type="radio" name="solid" value="ring" /><span>Thin ring</span></label>
+                            </div>
+                        </fieldset>
+                        <fieldset>
+                            <legend>Field</legend>
+                            <div class="switch">
+                                <label id="grid-choice" hidden><input type="radio" name="fit" value="grid" /><span>Grid</span></label>
+                                <label><input type="radio" name="fit" value="gauss" /><span>Gauss</span></label>
+                                <label><input type="radio" name="fit" value="guarded" checked /><span>Guarded</span></label>
+                            </div>
+                        </fieldset>
+                        <div class="budget-slider">
+                            <label for="memory">Memory budget <b id="memory-value"></b></label>
+                            <input type="range" id="memory" min="0" step="1" max="6" value="2" />
+                            <div id="stops" aria-hidden="true"></div>
+                        </div>
+                    </div>
+                    <div class="viewport">
+                        <div class="ray-labels">
+                            <h2>True shape</h2>
+                            <h2>Compressed <span id="mesh" aria-live="polite"></span></h2>
+                        </div>
+                        <canvas id="scene" width="960" height="320" tabindex="0" role="group"
+                            aria-label="Rotate both shapes with arrow keys" aria-describedby="drag-tip ray-summary"></canvas>
+                        <div class="ray-guide">
+                            <span id="drag-tip">Drag to rotate · Arrow keys</span>
+                            <span id="camera"></span>
+                            <span id="progress" role="status"></span>
+                        </div>
+                        <div id="tally" aria-live="polite" aria-atomic="true">
+                            <strong id="ray-count"></strong>
+                            <span class="ray-stat"><i></i>Missed <b id="missed"></b></span>
+                            <span class="ray-stat"><i></i>False hits <b id="extra"></b></span>
+                            <label><input id="marks" type="checkbox" checked /> Mark errors</label>
+                        </div>
+                    </div>
+                </div>
+                <p id="ray-summary" aria-live="polite"></p>
+                <p class="selection">We chose the opening washer, angle and budget to make edge misses easy to see.
+                    <a href="#ray-notes">How we count rays</a>
+                </p>
+                <section id="ray-notes">
+                    <h2>How it works</h2>
+                    <div>
+                        <h3>One ray per pixel</h3>
+                        <p>Each ray starts at the cube boundary. Red marks a hit on the true shape
+                            that the field missed. Yellow marks a hit on empty space. Marks are
+                            enlarged for visibility. The counts cover only the current view.</p>
+                        <p>The <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/guarded.md">separate study</a>
+                            counted 246 misses with the guard and 38 with Gauss across 96 fields per
+                            method, using fixed rays from six sides.</p>
+                    </div>
+                    <div>
+                        <h3>What passes?</h3>
+                        <p>The mesh check counts connected pieces, holes and open or overused
+                            edges on a 129³ grid. A field can preserve the hole and still lose
+                            part of the rim. Here the browser traces the actual field directly.</p>
+                        <p>Typical view shows the study washer at 384 KiB with the median miss
+                            count among nine camera angles. The opening uses a smaller budget.</p>
+                    </div>
+                    <div>
+                        <h3>Try the thin ring</h3>
+                        <p>On the grid, drag from 32 to 96 KiB to bring the ring back.
+                            Gauss fits each cell from eight interior samples. Guarded checks
+                            the corners to reduce sign errors. Both store eight floats per leaf.</p>
+                        <p id="retained"></p>
+                        <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/demo/README.md">Data and verification</a>
+                    </div>
+                </section>
+            </section>
+            <section id="slices">
             <h1>Can <span id="cap"></span> preserve <span id="feature"></span>?</h1>
             <p id="story"></p>
             <span class="mobile-source">Precomputed C++ fields · Seed 0</span>
@@ -91,6 +181,9 @@
                 </fieldset>
                 <button id="reset" type="button"><span aria-hidden="true">↺</span> Reset</button>
             </div>
+            <p class="seed-note">At 32 KiB, the sign-aware ring fit scores 96.5% on seed 0 here.
+                The <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/development.md">published 94.5%</a>
+                averages three seeds.</p>
             <div class="workspace">
                 <section class="stage" aria-label="Cross-sections">
                     <div
@@ -214,6 +307,7 @@
                         <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/demo/README.md">Reproduction notes</a>
                     </p>
                 </div>
+            </section>
             </section>
         </main>
     </body>

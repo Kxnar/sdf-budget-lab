@@ -12,9 +12,10 @@ test("field explorer", async (t) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => {
-        if (!request.url().startsWith("file:")) errors.push(request.url());
+        if (!/^(file:|blob:null\/)/.test(request.url())) errors.push(request.url());
     });
     await page.goto(pathToFileURL(path.resolve(__dirname, "../docs/demo/index.html")).href);
+    if (await page.locator("#show-slices").isVisible()) await page.locator("#show-slices").click();
     const choose = (name, value) =>
         page.locator(`label:has(input[name="${name}"][value="${value}"])`).click();
     const pixel = (id, x, y) =>
