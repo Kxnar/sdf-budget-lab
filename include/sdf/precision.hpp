@@ -52,8 +52,14 @@ struct PrecisionAllocation {
 // contiguous child descriptors. No internal corner values are retained.
 class PackedField {
     Box domain_;
-    std::size_t size_{};
+    // Payloads are four-byte aligned. Keep the prefix flag in the byte count so
+    // neither the object size nor the serialized descriptors change.
+    static constexpr std::size_t unit_prefix = 1;
+    std::size_t size_and_flags_{};
     std::unique_ptr<unsigned char[]> data_;
+
+    void finish_packing(std::size_t size);
+    double query_xyz(double x, double y, double z) const;
 
   public:
     PackedField(const PrecisionTree& tree, const PrecisionAllocation& allocation);
@@ -61,14 +67,19 @@ class PackedField {
     // Corner queries are made only at terminal cells; duplicates are counted.
     PackedField(const Distance& oracle, unsigned depth, Encoding encoding,
                 std::size_t& oracle_calls, Box domain = {});
-    double query(Vec3 p) const;
+
+    // Pass three scalars through dispatch so x86-64 callers can keep them in registers.
+    double query(Vec3 p) const {
+        return query_xyz(p.x, p.y, p.z);
+    }
+
     // Write one distance per input in order. Input and output must not overlap.
     // An out-of-domain point throws as in query(), possibly after a partial write.
     void query_batch(const Vec3* points, double* out, std::size_t count) const;
     void query_batch(const Samples& samples, double* out) const;
 
     std::size_t bytes() const {
-        return sizeof(*this) + size_;
+        return sizeof(*this) + payload_bytes();
     }
 
     const unsigned char* data() const {
@@ -76,7 +87,7 @@ class PackedField {
     }
 
     std::size_t payload_bytes() const {
-        return size_;
+        return size_and_flags_ & ~unit_prefix;
     }
 };
 

@@ -73,46 +73,52 @@ inline __m128 decode_quad_ps_sse2(__m128d voff, __m128d vscale, __m128i q) {
 #define SDF_AVX2_FMA_ATTR __attribute__((target("avx2,fma"), optimize("fp-contract=off"), noinline))
 #endif
 
-SDF_AVX2_FMA_ATTR double query_avx2_fma(const Box& domain, const unsigned char* base, double px,
-                                        double py, double pz) {
+SDF_AVX2_FMA_ATTR double query_avx2_fma(const Box& domain, const unsigned char* base,
+                                        bool unit_prefix, double px, double py, double pz) {
     const __m256d pv = _mm256_setr_pd(px, py, pz, 0.0);
-    __m256d lo = _mm256_setr_pd(domain.lo.x, domain.lo.y, domain.lo.z, 0.0);
-    __m256d hi = _mm256_setr_pd(domain.hi.x, domain.hi.y, domain.hi.z, 1.0);
-    const __m256d in =
-        _mm256_and_pd(_mm256_cmp_pd(lo, pv, _CMP_LE_OQ), _mm256_cmp_pd(pv, hi, _CMP_LE_OQ));
-    if (__builtin_expect((_mm256_movemask_pd(in) & 7) != 7, 0)) {
-        throw_query_out_of_range();
-    }
-
-    std::uint32_t descriptor = read<std::uint32_t>(base);
-    __m256d uvw;
     const __m256d half_const = _mm256_set1_pd(0.5);
-    const __m256d std_lo = _mm256_setr_pd(-1.0, -1.0, -1.0, 0.0);
-    const __m256d std_hi = _mm256_setr_pd(1.0, 1.0, 1.0, 1.0);
-    const int is_unit_cube = _mm256_movemask_pd(_mm256_and_pd(
-        _mm256_cmp_pd(lo, std_lo, _CMP_EQ_OQ), _mm256_cmp_pd(hi, std_hi, _CMP_EQ_OQ)));
-    if (__builtin_expect(is_unit_cube == 15, 1)) {
-        __m256d inv_width = half_const;
-        if ((descriptor & 3u) == 0u) {
-            const __m256d zero_d = _mm256_setzero_pd();
-            const __m256d mask0 = _mm256_cmp_pd(zero_d, pv, _CMP_LE_OQ);
-            const unsigned oct0 = static_cast<unsigned>(_mm256_movemask_pd(mask0)) & 7u;
-            lo = _mm256_andnot_pd(mask0, std_lo);
-            __m256d step = half_const;
-            inv_width = _mm256_set1_pd(1.0);
-            descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct0));
-            while ((descriptor & 3u) == 0u) {
-                const __m256d mid = _mm256_add_pd(lo, step);
-                const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
-                const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
-                lo = _mm256_blendv_pd(lo, mid, mask);
-                step = _mm256_mul_pd(step, half_const);
-                inv_width = _mm256_add_pd(inv_width, inv_width);
-                descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct));
-            }
+    std::uint32_t descriptor;
+    __m256d uvw;
+    if (__builtin_expect(unit_prefix, 1)) {
+        const auto abs_p = _mm256_andnot_pd(_mm256_set1_pd(-0.0), pv);
+        const auto in = _mm256_cmp_pd(abs_p, _mm256_set1_pd(1.0), _CMP_LE_OQ);
+        if (__builtin_expect(_mm256_movemask_pd(in) != 15, 0)) {
+            throw_query_out_of_range();
+        }
+
+        // The root points to byte four and all eight children are branches.
+        // Compute the first two octants without waiting for either descriptor.
+        const auto mask0 = _mm256_cmp_pd(_mm256_setzero_pd(), pv, _CMP_LE_OQ);
+        const unsigned oct0 = static_cast<unsigned>(_mm256_movemask_pd(mask0)) & 7u;
+        __m256d lo = _mm256_andnot_pd(mask0, _mm256_set1_pd(-1.0));
+        const auto mid1 = _mm256_add_pd(lo, half_const);
+        const auto mask1 = _mm256_cmp_pd(mid1, pv, _CMP_LE_OQ);
+        const unsigned oct1 = static_cast<unsigned>(_mm256_movemask_pd(mask1)) & 7u;
+        lo = _mm256_blendv_pd(lo, mid1, mask1);
+        const auto first = read<std::uint32_t>(base + 4u + 4u * oct0);
+        descriptor = read<std::uint32_t>(base + first + 4u * oct1);
+
+        __m256d inv_width = _mm256_set1_pd(2.0);
+        __m256d step = _mm256_set1_pd(0.25);
+        while ((descriptor & 3u) == 0u) {
+            const __m256d mid = _mm256_add_pd(lo, step);
+            const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
+            const unsigned oct = static_cast<unsigned>(_mm256_movemask_pd(mask)) & 7u;
+            lo = _mm256_blendv_pd(lo, mid, mask);
+            step = _mm256_mul_pd(step, half_const);
+            inv_width = _mm256_add_pd(inv_width, inv_width);
+            descriptor = read<std::uint32_t>(base + (descriptor + 4u * oct));
         }
         uvw = _mm256_mul_pd(_mm256_sub_pd(pv, lo), inv_width);
     } else {
+        __m256d lo = _mm256_setr_pd(domain.lo.x, domain.lo.y, domain.lo.z, 0.0);
+        __m256d hi = _mm256_setr_pd(domain.hi.x, domain.hi.y, domain.hi.z, 1.0);
+        const __m256d in =
+            _mm256_and_pd(_mm256_cmp_pd(lo, pv, _CMP_LE_OQ), _mm256_cmp_pd(pv, hi, _CMP_LE_OQ));
+        if (__builtin_expect((_mm256_movemask_pd(in) & 7) != 7, 0)) {
+            throw_query_out_of_range();
+        }
+        descriptor = read<std::uint32_t>(base);
         while ((descriptor & 3u) == 0u) {
             const __m256d mid = _mm256_mul_pd(_mm256_add_pd(lo, hi), half_const);
             const __m256d mask = _mm256_cmp_pd(mid, pv, _CMP_LE_OQ);
@@ -663,15 +669,14 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
         a.bytes < sizeof(*this) + 4) {
         throw std::invalid_argument("Invalid packed field size");
     }
-    size_ = a.bytes - sizeof(*this);
-    if (size_ >= std::numeric_limits<std::uint32_t>::max() ||
-        1 + (size_ - 1) / 36 > t.nodes.size()) {
+    const std::size_t size = a.bytes - sizeof(*this);
+    if (size >= std::numeric_limits<std::uint32_t>::max() || 1 + (size - 1) / 36 > t.nodes.size()) {
         throw std::invalid_argument("Packed field exceeds tree or offset limits");
     }
-    data_ = std::make_unique<unsigned char[]>(size_);
+    data_ = std::make_unique<unsigned char[]>(size);
     std::size_t next = 4; // Root descriptor.
     auto reserve = [&](std::size_t n) {
-        if (n > size_ - next) {
+        if (n > size - next) {
             throw std::invalid_argument("Allocation byte accounting mismatch");
         }
         const auto pos = next;
@@ -702,9 +707,10 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
         }
     };
     pack(0, 0);
-    if (next != size_) {
+    if (next != size) {
         throw std::invalid_argument("Allocation byte accounting mismatch");
     }
+    finish_packing(size);
 }
 
 PackedField::PackedField(const Distance& oracle, unsigned depth, Encoding encoding,
@@ -716,8 +722,8 @@ PackedField::PackedField(const Distance& oracle, unsigned depth, Encoding encodi
         throw std::invalid_argument("Full diagnostic depth must be <=6");
     }
     const std::size_t leaves = std::size_t(1) << (3 * depth), branches = (leaves - 1) / 7;
-    size_ = 4 * branches + (4 + payload(encoding)) * leaves;
-    data_ = std::make_unique<unsigned char[]>(size_);
+    const std::size_t size = 4 * branches + (4 + payload(encoding)) * leaves;
+    data_ = std::make_unique<unsigned char[]>(size);
     std::size_t next = 4;
     oracle_calls = 0;
     std::function<void(std::size_t, Box, unsigned)> build = [&](std::size_t dst, Box b,
@@ -746,24 +752,39 @@ PackedField::PackedField(const Distance& oracle, unsigned depth, Encoding encodi
         }
     };
     build(0, domain, 0);
-    if (next != size_) {
+    if (next != size) {
         throw std::logic_error("Full-field size mismatch");
     }
+    finish_packing(size);
 }
 
-double PackedField::query(Vec3 p) const {
+void PackedField::finish_packing(std::size_t size) {
+    size_and_flags_ = size;
+    if (domain_.lo.x != -1 || domain_.lo.y != -1 || domain_.lo.z != -1 || domain_.hi.x != 1 ||
+        domain_.hi.y != 1 || domain_.hi.z != 1 || read<std::uint32_t>(data_.get()) != 4u) {
+        return;
+    }
+    for (unsigned oct = 0; oct < 8; ++oct) {
+        if (read<std::uint32_t>(data_.get() + 4u + 4u * oct) & 3u) {
+            return;
+        }
+    }
+    size_and_flags_ |= unit_prefix;
+}
+
+double PackedField::query_xyz(double x, double y, double z) const {
 #if SDF_USE_AVX2_DISPATCH
     if (__builtin_expect(kHasAvx2Fma, 1)) {
-        return query_avx2_fma(domain_, data_.get(), p.x, p.y, p.z);
+        return query_avx2_fma(domain_, data_.get(), (size_and_flags_ & unit_prefix) != 0, x, y, z);
     }
 #endif
 #if SDF_USE_SSE2
-    const __m128d p_xy = _mm_set_pd(p.y, p.x);
+    const __m128d p_xy = _mm_set_pd(y, x);
     __m128d lo_xy = _mm_set_pd(domain_.lo.y, domain_.lo.x);
     __m128d hi_xy = _mm_set_pd(domain_.hi.y, domain_.hi.x);
     double lo_z = domain_.lo.z, hi_z = domain_.hi.z;
     const __m128d in_xy = _mm_and_pd(_mm_cmple_pd(lo_xy, p_xy), _mm_cmple_pd(p_xy, hi_xy));
-    if (_mm_movemask_pd(in_xy) != 3 || !(p.z >= lo_z && p.z <= hi_z)) {
+    if (_mm_movemask_pd(in_xy) != 3 || !(z >= lo_z && z <= hi_z)) {
         throw std::out_of_range("Query outside packed domain");
     }
     const __m128d half = _mm_set1_pd(0.5);
@@ -773,7 +794,7 @@ double PackedField::query(Vec3 p) const {
         const __m128d mid_xy = _mm_mul_pd(_mm_add_pd(lo_xy, hi_xy), half);
         const __m128d mask_xy = _mm_cmple_pd(mid_xy, p_xy);
         const double mid_z = (lo_z + hi_z) * 0.5;
-        const bool upper_z = p.z >= mid_z;
+        const bool upper_z = z >= mid_z;
         const unsigned oct =
             static_cast<unsigned>(_mm_movemask_pd(mask_xy)) | (static_cast<unsigned>(upper_z) << 2);
         lo_xy = _mm_or_pd(_mm_and_pd(mask_xy, mid_xy), _mm_andnot_pd(mask_xy, lo_xy));
@@ -784,7 +805,7 @@ double PackedField::query(Vec3 p) const {
     }
 
     const __m128d uv = _mm_div_pd(_mm_sub_pd(p_xy, lo_xy), _mm_sub_pd(hi_xy, lo_xy));
-    const double w = (p.z - lo_z) / (hi_z - lo_z);
+    const double w = (z - lo_z) / (hi_z - lo_z);
 
     const unsigned char* const leaf = base + (descriptor & ~3u);
     const unsigned tag = descriptor & 3u;
@@ -845,6 +866,7 @@ double PackedField::query(Vec3 p) const {
     value += _mm_cvtsd_f64(_mm_unpackhi_pd(t67, t67));
     return value;
 #else
+    const Vec3 p{x, y, z};
     if (!domain_.contains(p)) {
         throw std::out_of_range("Query outside packed domain");
     }
