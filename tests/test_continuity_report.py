@@ -9,12 +9,15 @@ from continuity_report import (
     CAPS,
     END,
     EVIDENCE,
+    FOLLOW_UP_START,
     LABELS,
     REPORT,
     SPEED_REPORT,
     START,
+    follow_up_lines,
     lines,
     load,
+    load_follow_up,
     speed_lines,
     targets,
 )
@@ -34,6 +37,31 @@ class ContinuityReportTests(unittest.TestCase):
         query, index = (read(EVIDENCE / name) for name in ("query.csv", "index.csv"))
         with self.assertRaisesRegex(AssertionError, "Missing timing rows"):
             speed_lines(query[1:], index)
+
+    def test_published_follow_up_tables_match_the_rows(self):
+        text = REPORT.read_text(encoding="utf-8").split(FOLLOW_UP_START)[1].split(END)[0]
+        cells, controls, _ = load(EVIDENCE)
+        extra, payloads, timing = load_follow_up()
+        self.assertEqual(text, follow_up_lines(cells, controls, extra, payloads, timing))
+        del extra[next(iter(extra))]
+        with self.assertRaisesRegex(AssertionError, "Missing or unexpected rows"):
+            follow_up_lines(cells, controls, extra, payloads, timing)
+
+    def test_follow_up_agrees_with_the_final_rows(self):
+        # Where both versions chose the same payload, reading it the same way must
+        # give the published row.
+        cells, _, _ = load(EVIDENCE)
+        extra, payloads, _ = load_follow_up()
+        same = [(r["shape"], int(r["kib"])) for r in payloads if r["same_payload"] == "1"]
+        self.assertEqual(len(same), 59)
+        for shape, kib in same:
+            for added, published in (
+                ("brick_read_blended", "blended"),
+                ("blended_read_directly", "brick"),
+            ):
+                for name, value in cells[shape, kib, published].items():
+                    if name != "method" and value == value:
+                        self.assertEqual(extra[shape, kib, added][name], value)
 
     def test_final_panel_is_complete(self):
         cells, controls, _ = load(EVIDENCE)

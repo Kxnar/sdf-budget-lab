@@ -5,7 +5,7 @@ The first part is about building a field. The [second](#queries) is about readin
 ## Building
 
 `BrickSolver` returns the same payloads as the frozen builder in the [brick study](brick.md),
-byte for byte, and prepares a shape about eight times faster.
+byte for byte. It prepared the two shapes timed both ways 4.6 and 8.3 times faster.
 
 | One thread, WebAssembly in Node | Before | After |
 | :-- | --: | --: |
@@ -75,6 +75,10 @@ The same reader against the other ways to read a brick:
 | 32 | 16.7 KiB (5.8–24.8) | 48.7 KiB | 0.02 ms |
 | 128 | 104.9 KiB (25.0–145.0) | 232.9 KiB | 0.13 ms |
 <!-- end results -->
+
+The grid here is read with trilinear interpolation. A more accurate cubic reading takes 3.5 to 4.0
+times as long, so the indexed bricks take
+[3.2 to 4.5 times](brick-continuous.md#after-the-final-test) as long as that near the surface.
 
 "Near" points lie close to the surface and "volume" points fill the cube, both in random order.
 "Mesh" points are the nodes that a mesher would ask for, block by block, on a 129³ grid. "Before" is

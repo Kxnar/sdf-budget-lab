@@ -23,10 +23,24 @@ LABELS = {
     "grid_q8": "Plain q8 grid",
 }
 RIVALS = tuple(LABELS)[1:]
+FOLLOW_UP = EVIDENCE / "follow-up"
+FOLLOW_UP_START = "<!-- follow-up results -->\n"
+GRIDS = {
+    "fitted_grid_q8": "Trilinear, fitted (the plan's opponent)",
+    "refit_grid_q8": "Trilinear, refitted to the bricks' points",
+    "cubic_grid_q8": "Cubic, same samples as the fitted grid",
+    "refit_cubic_grid_q8": "Cubic, refitted to the bricks' points",
+}
+READINGS = {
+    "brick": "Version one's choices, read as version one",
+    "brick_read_blended": "Version one's choices, blended",
+    "blended_read_directly": "Ordered ties, read as version one",
+    "blended": "Ordered ties, blended",
+}
 COUNTS = ("loose", "mesh_failed", "missed", "false")
 
 
-def load(folder):
+def load_cells(folder):
     cells = {}
     for row in read(folder / "cells.csv"):
         key = row["shape"], int(row["kib"]), row["method"]
@@ -35,6 +49,11 @@ def load(folder):
         cells[key] = {
             k: v if k in ("shape", "method") else float(v or "nan") for k, v in row.items()
         }
+    return cells
+
+
+def load(folder):
+    cells = load_cells(folder)
     controls = read(folder / "controls.csv")
     expected = {(r["shape"], k, m) for r in controls for k in CAPS for m in LABELS}
     require(cells.keys() == expected, "Missing or unexpected rows")
@@ -65,7 +84,7 @@ def targets(cells, pairs):
     return rows
 
 
-def summary(cells, pairs, methods=tuple(LABELS)):
+def summary(cells, pairs, labels=LABELS):
     out = [
         (
             "| Method | Volume error | Near error | Points inside thin parts kept | Loose pieces |"
@@ -73,11 +92,11 @@ def summary(cells, pairs, methods=tuple(LABELS)):
         ),
         "| :-- | --: | --: | --: | --: | --: | --: | --: |",
     ]
-    for method in methods:
+    for method, label in labels.items():
         errors = [mean(cells[s, k, method][m] for s, k in pairs) for m in MEASURES]
         loose, bad, missed, false = (total(cells, pairs, method, m) for m in COUNTS)
         out.append(
-            f"| {LABELS[method]} | {errors[0]:.5f} | {errors[1]:.5f} |"
+            f"| {label} | {errors[0]:.5f} | {errors[1]:.5f} |"
             f" {kept(cells, pairs, method)} | {loose} | {bad}/{len(pairs)} | {missed:,} |"
             f" {false:,} |"
         )
@@ -246,9 +265,80 @@ def speed_lines(query, index):
     return "\n".join(out) + "\n"
 
 
-def replace_tables(text, tables):
-    head, rest = text.split(START)
-    return head + START + tables + END + rest.split(END)[1]
+def follow_up_lines(cells, controls, extra, payloads, timing):
+    """Summarise the grids and readings that were added after the final test."""
+    shapes = [row["shape"] for row in controls]
+    pairs = [(s, k) for s in shapes for k in CAPS]
+    added = [m for m in (*GRIDS, *READINGS) if m not in LABELS]
+    require(
+        extra.keys() == {(s, k, m) for s, k in pairs for m in added}, "Missing or unexpected rows"
+    )
+    cells = {**cells, **extra}
+    out = summary(cells, pairs, {OURS: "Continuous bricks", **GRIDS})
+    out.append("\nThe continuous bricks against each grid, case by case:\n")
+    out.append(
+        "| Grid | Lower near error | Median | Closest | Lower volume error | Fewer loose pieces |"
+        " Fewer bad meshes |"
+    )
+    out.append("| :-- | --: | --: | --: | --: | --: | --: |")
+    for s, k in pairs:
+        # The grid that is best at each measure, chosen anew for each one.
+        cells[s, k, "best"] = {
+            m: min(cells[s, k, grid][m] for grid in GRIDS) for m in (*MEASURES, *COUNTS)
+        }
+    for method, label in {**GRIDS, "best": "Best of the four in each case"}.items():
+        near, ratios = record(cells, pairs, method, "near_mean", OURS)
+        rest = [
+            record(cells, pairs, method, m, OURS)[0]
+            for m in ("volume_mean", "loose", "mesh_failed")
+        ]
+        out.append(
+            f"| {label} | {near} | {median(ratios) - 1:+.0%} | {max(ratios) - 1:+.1%} |"
+            f" {' | '.join(rest)} |"
+        )
+    out.append(
+        "\nEntries like these are wins/ties/losses. The median and the closest case are changes in"
+        " near error.\n"
+    )
+    same = [int(row["same_payload"]) for row in payloads]
+    require(len(same) == len(pairs), "Missing payload rows")
+    require(
+        all(cells[s, k, OURS]["bytes"] == cells[s, k, "brick"]["bytes"] for s, k in pairs),
+        "Payload sizes differ",
+    )
+    out.append(
+        f"Ordered ties changed the payload in {len(same) - sum(same)} of {len(same)} cases, but not"
+        " its size. Each kind of payload, read both ways:\n"
+    )
+    out += summary(cells, pairs, READINGS)
+    out.append("\nQuery time, one point at a time, median over shapes and range:\n")
+    out.append(
+        "| Points | KiB | Cubic / trilinear grid | Bricks / cubic grid |"
+        " Bricks with the index / cubic grid |"
+    )
+    out.append("| :-- | --: | --: | --: | --: |")
+    timed = defaultdict(list)
+    for row in timing:
+        timed[row["points"], int(row["kib"]), row["ours"], row["rival"]].append(row)
+    for rows in timed.values():
+        require(sorted(r["shape"] for r in rows) == sorted(shapes), "Missing timing rows")
+    for points in ("near", "volume", "mesh"):
+        for cap in (8, 32, 128):
+            row = []
+            for pair in (("cubic", "grid"), ("blended", "cubic"), ("reader", "cubic")):
+                values = [float(r["ratio"]) for r in timed[points, cap, *pair]]
+                row.append(f"{median(values):.1f} ({min(values):.1f}–{max(values):.1f})")
+            out.append(f"| {points} | {cap} | {' | '.join(row)} |")
+    return "\n".join(out) + "\n"
+
+
+def load_follow_up(folder=FOLLOW_UP):
+    return load_cells(folder), read(folder / "same-payload.csv"), read(folder / "timing.csv")
+
+
+def replace_tables(text, tables, start=START):
+    head, rest = text.split(start)
+    return head + start + tables + END + rest.split(END, 1)[1]
 
 
 def main():
@@ -257,14 +347,20 @@ def main():
     parser.add_argument("--print", action="store_true", help="write the tables to stdout only")
     parser.add_argument("--check", action="store_true", help="fail if the report is stale")
     args = parser.parse_args()
-    tables = lines(*load(args.data))
+    cells, controls, timing = load(args.data)
+    tables = lines(cells, controls, timing)
     if args.print:
         print(tables)
         return
     speed = speed_lines(read(EVIDENCE / "query.csv"), read(EVIDENCE / "index.csv"))
-    for report, new in ((REPORT, tables), (SPEED_REPORT, speed)):
+    added = follow_up_lines(*load(EVIDENCE)[:2], *load_follow_up())
+    for report, new, start in (
+        (REPORT, tables, START),
+        (REPORT, added, FOLLOW_UP_START),
+        (SPEED_REPORT, speed, START),
+    ):
         text = report.read_text(encoding="utf-8")
-        updated = replace_tables(text, new)
+        updated = replace_tables(text, new, start)
         if args.check:
             require(updated == text, f"{report.name} does not match its rows")
         else:

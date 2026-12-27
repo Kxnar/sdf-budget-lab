@@ -1,9 +1,17 @@
 #pragma once
 #include "sdf/field.hpp"
 #include <algorithm>
+#include <cstring>
 
 namespace brick {
 using namespace sdf;
+
+// Catmull-Rom weights of the four samples around a point that lies t past the second.
+inline std::array<double, 4> cubic_weights(double t) {
+    const double s = 1 - t;
+    return {-.5 * t * s * s, 1 + t * t * (1.5 * t - 2.5), 1 + s * s * (1.5 * s - 2.5),
+            -.5 * s * t * t};
+}
 
 // A uniform grid with one float offset and step for all samples. At eight bits
 // with vertex samples this is the plain q8 grid of the earlier comparison.
@@ -37,6 +45,13 @@ class PackedGrid {
     }
 
   public:
+    // The cell a coordinate falls in, and how far into it.
+    static std::pair<unsigned, double> cell(double p, unsigned side) {
+        const double v = (p + 1) * .5 * (side - 1);
+        const unsigned i = std::min(unsigned(v), side - 2);
+        return {i, v - i};
+    }
+
     static std::size_t bytes(unsigned side, unsigned bits) {
         return 8 + (std::size_t(side) * side * side * bits + 7) / 8;
     }
@@ -66,6 +81,56 @@ class PackedGrid {
     double query(Vec3 p) const {
         return bits_ == 8 ? blend(p, [&](std::size_t i) { return double(data_[i]); })
                           : blend(p, [&](std::size_t i) { return double(code(i)); });
+    }
+
+    double sample(std::size_t i) const {
+        return low_ + double(step_) * code(i);
+    }
+
+    // The same samples read with Catmull-Rom interpolation, for eight bits. Outside the
+    // grid its outermost samples repeat.
+    double query_cubic(Vec3 p) const {
+        std::array<std::array<double, 4>, 3> w;
+        std::array<std::array<std::size_t, 4>, 3> at;
+        std::array<unsigned, 3> i;
+        std::size_t stride = 1;
+        for (int k = 0; k < 3; ++k) {
+            const auto [first, t] = cell(p[k], side_);
+            const auto weights = cubic_weights(t);
+            i[k] = first;
+            for (unsigned j = 0; j < 4; ++j) {
+                w[k][j] = weights[j];
+                at[k][j] = stride * std::min(std::max(first + j, 1u) - 1, side_ - 1);
+            }
+            stride *= side_;
+        }
+        // Copy the 64 codes first: the sums then run on several of them at once.
+        std::array<unsigned char, 64> codes;
+        const bool inner = i[0] > 0 && i[0] + 2 < side_;
+        for (int z = 0; z < 4; ++z) {
+            for (int y = 0; y < 4; ++y) {
+                const unsigned char* c = &data_[at[2][z] + at[1][y]];
+                unsigned char* to = &codes[std::size_t(16 * z + 4 * y)];
+                if (inner) {
+                    std::memcpy(to, c + i[0] - 1, 4);
+                } else {
+                    for (int x = 0; x < 4; ++x) {
+                        to[x] = c[at[0][x]];
+                    }
+                }
+            }
+        }
+        std::array<double, 16> plane;
+        for (int j = 0; j < 16; ++j) {
+            plane[j] = w[2][0] * double(codes[j]) + w[2][1] * double(codes[j + 16]) +
+                       w[2][2] * double(codes[j + 32]) + w[2][3] * double(codes[j + 48]);
+        }
+        double sum = 0;
+        for (int x = 0; x < 4; ++x) {
+            sum += w[0][x] * (w[1][0] * plane[x] + w[1][1] * plane[x + 4] + w[1][2] * plane[x + 8] +
+                              w[1][3] * plane[x + 12]);
+        }
+        return low_ + double(step_) * sum;
     }
 
     // The same values for many points at once, for eight bits.
