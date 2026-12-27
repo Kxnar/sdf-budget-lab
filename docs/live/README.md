@@ -126,15 +126,20 @@ of the solver's field at 1562 by 1000 pixels took 55 to 95 ms, and the grid's 11
 [pace.js](pace.js) chooses the size of the picture from measured times. While something moves,
 it draws as many pixels as fit into about 30 frames a second. Then it draws the picture again
 at twice the width until it is sharp, in short strips and out of sight. A new
-request stops this after the current strip. Add `?slow=16` to the address to draw everything
-16 times over, which shows what a slower graphics card gets. On that laptop, dragging the opening view gave
+request stops this after the strips under way. Work is handed over slightly early, because
+many graphics cards lower their clock when they are idle between frames.
+
+Add `?slow=16` to the address to draw everything 16 times over, which shows what a slower
+graphics card gets. On that laptop, with four other busy processes, dragging the opening view
+gave
 
 | Address | While dragging | Frames a second | Sharp after letting go |
 |:--|:--|--:|--:|
-| plain | about 1000 by 660 | 31 | 0.3 s |
-| `?slow=4` | about 520 by 350 | 30 | 0.6 s |
-| `?slow=16` | about 200 by 130 | 30 | 1.1 s |
-| `?slow=64` | 82 by 55 | 21 | 5.9 s |
+| plain | 1043 by 701 or more | 39 to 42 | 0.4 s |
+| `?slow=4` | about 450 by 300 | 38 | 1.0 s |
+| `?slow=16` | about 170 by 115 | 36 | 2.2 s |
+
+The last column includes 0.2 s before the page starts to sharpen.
 
 Normals average the field over 0.034 units. Sharp edges can look uneven and loose
 fragments can remain. They are in the stored field and are drawn as they are.

@@ -4,11 +4,18 @@
 // While something moves, frames get as many pixels as fit in the time for about 30 a
 // second. Afterwards the picture is drawn again at twice the width until it is sharp. Those
 // larger pictures are made in short strips out of sight, and a new request stops them, so
-// input never waits for more than one strip.
-const frameTime = 24; // Milliseconds for one moving frame, which leaves time for the page.
-const stripTime = 12;
+// input waits for a few strips at most.
+//
+// Work is handed over a little early, before the last piece is finished. Many cards lower
+// their clock when they are idle between frames. They would then look slow, get less to do
+// and stay slow.
+const frameTime = 28; // Milliseconds for one moving frame.
+const stripTime = 10;
 const mostStrips = 200;
+const queued = 3; // Strips handed over at a time.
 const leastShare = 0.004; // Of the sharp picture's pixels.
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // `size` gives the sharp picture's [width, height]. `paint(view, size, from, to, quick)`
 // draws rows and `present(size, sharp)` shows a finished picture. `finished()` resolves once the
@@ -18,31 +25,31 @@ export function pacer({ size, paint, present, finished }) {
     let running = false;
     let drawn = ""; // What the picture on screen shows.
     let share = 0.08; // Of the sharp picture's pixels, for moving frames.
-    let cost = 0; // Milliseconds per pixel of the last picture, without the overhead.
-    let overhead = Infinity; // The shortest time seen for any drawing at all.
+    let cost = 0; // Milliseconds per pixel of the last picture.
+    let usual = 0; // Milliseconds of the last moving frame.
+    let last = Promise.resolve(); // The moving frame handed over last.
+    let idleSince = 0; // When the card finished its last moving frame.
 
     const scaled = (scale) => size().map((length) => Math.max(8, Math.round(length * scale)));
-    const timed = async (draw) => {
-        const start = performance.now();
-        draw();
-        await finished();
-        const ms = performance.now() - start;
-        overhead = Math.min(overhead, ms);
-        return ms;
-    };
 
-    async function quickFrame(view) {
+    function quickFrame(view) {
         const area = scaled(Math.sqrt(share));
-        const ms = await timed(() => {
-            paint(view, area, 0, area[1], true);
-            present(area, false);
+        const tried = share;
+        const start = performance.now();
+        paint(view, area, 0, area[1], true);
+        present(area, false);
+        last = finished().then(() => {
+            const now = performance.now();
+            usual = now - Math.max(start, idleSince);
+            idleSince = now;
+            cost = usual / (area[0] * area[1]);
+            // Leave the size alone when it is about right, so that the picture stays calm.
+            // A frame that was handed over before the last change has nothing new to say.
+            if (tried === share && (usual > 1.15 * frameTime || usual < 0.75 * frameTime)) {
+                const change = Math.min(1.6, Math.max(0.3, frameTime / usual));
+                share = Math.min(1, Math.max(leastShare, share * change));
+            }
         });
-        cost = (ms - 0.5 * overhead) / (area[0] * area[1]);
-        // Leave the size alone when it is about right, so that the picture stays calm.
-        if (ms > 1.15 * frameTime || ms < 0.7 * frameTime) {
-            const change = Math.min(1.6, Math.max(0.3, frameTime / ms));
-            share = Math.min(1, Math.max(leastShare, share * change));
-        }
     }
 
     async function sharpen(request) {
@@ -54,14 +61,18 @@ export function pacer({ size, paint, present, finished }) {
             // Strips through the object cost up to about three times the average.
             const wanted = Math.ceil((3 * cost * pixels) / stripTime);
             const strips = Math.min(mostStrips, area[1], Math.max(1, wanted));
-            let total = 0;
+            const start = performance.now();
+            const waiting = [];
             for (let i = 0; i < strips; i++) {
                 const [from, to] = [i, i + 1].map((k) => Math.round((k * area[1]) / strips));
-                const ms = await timed(() => paint(request.view, area, from, to, false));
+                paint(request.view, area, from, to, false);
+                waiting.push(finished());
+                if (waiting.length === queued) await waiting.shift();
                 if (asked !== request) return;
-                total += Math.max(0, ms - overhead);
             }
-            cost = total / pixels;
+            await waiting.pop();
+            if (asked !== request) return;
+            cost = (performance.now() - start) / pixels;
             present(area, scale === 1);
         } while (scale < 1);
     }
@@ -74,10 +85,15 @@ export function pacer({ size, paint, present, finished }) {
                 const key = JSON.stringify([request.view, size()]);
                 const known = key === drawn;
                 drawn = key;
-                if (!known) await quickFrame(request.view);
+                if (!known) {
+                    const before = last;
+                    quickFrame(request.view);
+                    // Hand over the next one when this one is about half done.
+                    await before;
+                    await Promise.race([last, wait(0.5 * usual)]);
+                }
+                if (asked === request) await last;
                 if (asked === request && !request.quick) await sharpen(request);
-                // Take the newest input just before the next frame.
-                if (asked !== request) await new Promise(requestAnimationFrame);
             }
         } finally {
             running = false;
