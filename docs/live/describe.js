@@ -1,11 +1,5 @@
 // Turn one result into the text on the page. No DOM and no styling here, so
 // tests/live.cjs can check the words against the measurements.
-const share = (kept, total) => {
-    if (kept === total) return "all";
-    if (!kept) return "none";
-    return Math.min(99, Math.max(1, Math.round((100 * kept) / total))) + "%";
-};
-
 // The error near the surface as a percentage of the width of the box around the shape,
 // which is two units.
 export const percent = (error) => (50 * error).toPrecision(2);
@@ -21,10 +15,11 @@ export function headline({ budget, adaptive, grid }) {
 // shape lies between its samples and on how the grid is read, so claim nothing wider.
 export function thinParts({ total, adaptive, grid }, thin) {
     if (!total) return "";
-    const [a, b] = [share(adaptive.kept, total), share(grid.kept, total)];
-    const points = `of the ${total} known points inside ${thin}`;
-    if (a === b) return `At this size both keep ${a} ${points}.`;
-    return `At this size the solver keeps ${a} ${points} and the grid ${b}.`;
+    const count = adaptive.kept === total ? `all ${total}` : `${adaptive.kept} of ${total}`;
+    const points = `${count} test points inside ${thin}`;
+    if (adaptive.kept === grid.kept) return `At this size both keep ${points}.`;
+    const other = grid.kept === total ? `all ${total}` : grid.kept;
+    return `At this size the solver keeps ${points}. The grid keeps ${other}.`;
 }
 
 export function errors({ adaptive, grid }) {
@@ -64,7 +59,7 @@ export function values(result, model) {
     text["lead.unit"] = "%";
     for (const [name, method] of Object.entries({ adaptive, grid })) {
         text[name + ".lead"] = percent(method.near);
-        text[name + ".leadNote"] = "of the box width, mean error near the surface";
+        text[name + ".leadNote"] = "of the box width";
     }
     // The built-in objects also have a count of separate pieces.
     for (const [name, count] of Object.entries(result.pieces ?? {})) {

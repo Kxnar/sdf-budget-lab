@@ -408,11 +408,11 @@ async function checkWords(study) {
     );
     assert.equal(
         thinParts(orbits.get(8192), objects.orbits.thin),
-        "At this size the solver keeps all of the 768 known points inside the rings and the grid 83%.",
+        "At this size the solver keeps all 768 test points inside the rings. The grid keeps 640.",
     );
     assert.equal(
         thinParts(orbits.get(32768), objects.orbits.thin),
-        "At this size both keep all of the 768 known points inside the rings.",
+        "At this size both keep all 768 test points inside the rings.",
     );
     assert.match(
         errors(orbits.get(8192)),
@@ -426,7 +426,7 @@ async function checkWords(study) {
         return [winners(record).lead, ...names.map((name) => text[name])];
     };
     const at8 = orbits.get(8192);
-    const note = "of the box width, mean error near the surface";
+    const note = "of the box width";
     assert.deepEqual(large(at8, objects.orbits), ["adaptive", "0.21", "0.41", "%", note]);
     const reversed = { ...at8, adaptive: { ...at8.adaptive, near: 0.02 } };
     assert.deepEqual(large(reversed, objects.orbits).slice(0, 2), ["grid", "1.0"]);
@@ -436,7 +436,7 @@ async function checkWords(study) {
         adaptive: { ...at8.adaptive, kept: 767 },
         grid: { ...at8.grid, kept: 1 },
     };
-    const words = "the solver keeps 99% of the 768 known points inside the rings and the grid 1%.";
+    const words = "the solver keeps 767 of 768 test points inside the rings. The grid keeps 1.";
     assert.equal(thinParts(almost, objects.orbits.thin), "At this size " + words);
 
     const cases = study.flatMap((results, id) =>

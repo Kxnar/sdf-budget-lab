@@ -25,8 +25,11 @@ let model = objects[opening.object];
 let shown = null; // { result, model } for the fields on screen.
 
 const setState = (state) => {
+    const leavingFit = document.activeElement === $("cancel") && state !== "fitting";
     root.dataset.state = state;
-    $("stage").setAttribute("aria-busy", String(!["ready", "failed"].includes(state)));
+    const busy = ["loading", "fitting", "updating"].includes(state);
+    $("stage").setAttribute("aria-busy", String(busy));
+    if (leavingFit) $("upload").focus({ preventScroll: true });
 };
 
 // Drawing
@@ -61,6 +64,9 @@ function request() {
     for (const el of all('[data-value="budget"]')) el.textContent = budget / 1024;
     slider.setAttribute("aria-valuetext", budget / 1024 + " KiB");
     slider.style.setProperty("--filled", (100 * slider.valueAsNumber) / slider.max + "%");
+    for (const tick of $("ticks").children) {
+        tick.toggleAttribute("data-selected", tick.dataset.index === slider.value);
+    }
     if (model === shown?.model) setState("updating");
     else if (!model.file) wait("loading", `Loading ${model.name}…`);
     engine?.request(model, budget);
@@ -74,7 +80,10 @@ function choose(next) {
         el.setAttribute("aria-pressed", String(objects[el.dataset.object] === next));
     }
     // Reading a file comes before the first progress message.
-    if (next.file) progress(0, next);
+    if (next.file) {
+        progress(0, next);
+        $("cancel").focus();
+    }
     request();
 }
 
@@ -96,11 +105,13 @@ function progress(done, { name }) {
 function show(result, from) {
     const changed = shown?.model !== from;
     shown = { result, model: from };
+    $("stage").dataset.shape = from.key ?? "mesh";
     gpu.upload(result);
     for (const [name, text] of Object.entries(values(result, from))) {
         for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
     }
     const ahead = winners(result);
+    $("smooth").hidden = result.smooth?.near == null || Boolean(from.file);
     for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
     // An import has no known thin parts and no field file.
     for (const el of all("[data-thin-only]")) el.hidden = !result.total;
@@ -235,6 +246,12 @@ function listen() {
 }
 
 async function start() {
+    budgets.forEach((budget, index) => {
+        const tick = document.createElement("span");
+        tick.dataset.index = index;
+        tick.textContent = budget / 1024;
+        $("ticks").appendChild(tick);
+    });
     slider.max = budgets.length - 1;
     slider.value = budgets.indexOf(opening.budget);
     listen();
@@ -253,5 +270,12 @@ async function start() {
     canvas.addEventListener("webglcontextlost", unsupported);
     new ResizeObserver(() => draw()).observe(canvas);
     setView(opening.view);
+}
+
+if (location.hash === "#how") $("how").open = true;
+for (const link of all('a[href="#how"]')) {
+    link.onclick = () => {
+        $("how").open = true;
+    };
 }
 start().catch(unsupported);
