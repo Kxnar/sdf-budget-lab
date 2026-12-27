@@ -32,20 +32,23 @@ struct Layout {
     std::size_t bytes{};
 };
 
-const std::array<Layout, 256>& layouts() {
-    static const auto table = [] {
-        std::array<Layout, 256> t{};
-        t[brick_branch].bytes = branch_bytes;
-        t[plane_kind] = {0, 0, 5, 5};
-        for (unsigned kind = first_brick; kind < kind_count; ++kind) {
-            const unsigned i = kind - first_brick;
-            const unsigned cells = cell_menu[i / bit_choices], bits = min_bits + i % bit_choices;
-            const std::size_t n = cells + 1, header = cells == 1 ? 3 : 6;
-            t[kind] = {cells, bits, unsigned(header), header + (n * n * n * bits + 7) / 8};
-        }
-        return t;
-    }();
-    return table;
+constexpr std::array<Layout, 256> make_layouts() {
+    std::array<Layout, 256> t{};
+    t[brick_branch].bytes = branch_bytes;
+    t[plane_kind] = {0, 0, 5, 5};
+    for (unsigned kind = first_brick; kind < kind_count; ++kind) {
+        const unsigned i = kind - first_brick;
+        const unsigned cells = cell_menu[i / bit_choices], bits = min_bits + i % bit_choices;
+        const std::size_t n = cells + 1, header = cells == 1 ? 3 : 6;
+        t[kind] = {cells, bits, unsigned(header), header + (n * n * n * bits + 7) / 8};
+    }
+    return t;
+}
+
+constexpr auto layout_table = make_layouts();
+
+constexpr const std::array<Layout, 256>& layouts() {
+    return layout_table;
 }
 
 struct Header {
@@ -104,16 +107,12 @@ Header read_header(const unsigned char* p, const Layout& layout, double domain, 
 
 // Position within the current cell, in [0, 1] on each axis. A point on a split
 // plane belongs to the upper half, as in Box::octant.
+// Written without branches, because the octants of random queries are unpredictable.
 unsigned descend(Vec3& u) {
-    unsigned child = 0;
-    for (int k = 0; k < 3; ++k) {
-        u[k] *= 2;
-        if (u[k] >= 1) {
-            u[k] -= 1;
-            child |= 1u << k;
-        }
-    }
-    return child;
+    const Vec3 v = u * 2;
+    const unsigned x = v.x >= 1, y = v.y >= 1, z = v.z >= 1;
+    u = {v.x - x, v.y - y, v.z - z};
+    return x | y << 1 | z << 2;
 }
 
 Vec3 local(const Box& box, Vec3 p) {
@@ -835,8 +834,8 @@ double BrickField::query(Vec3 p) const {
         const unsigned child = descend(u);
         const unsigned char* kinds = &data_[at];
         at = read32(kinds + 8);
-        for (unsigned c = 0; c < child; ++c) {
-            at += table[kinds[c]].bytes;
+        for (unsigned c = 0; c < 7; ++c) {
+            at += c < child ? table[kinds[c]].bytes : 0;
         }
         kind = kinds[child];
         width *= .5;
