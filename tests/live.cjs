@@ -494,8 +494,60 @@ async function checkWords(study) {
     const loose = sharp.filter((c) => c.pieces.adaptive > c.pieces.original).length;
     says(`around the gear or the cube in ${loose} of their ${sharp.length} cases`);
 
-    // Written by live_fields. One row is the page's own position.
-    const positions = rowsOf("live_positions.csv");
+    // Written by live_fields. The first row is the page's own position.
+    const tried = rowsOf("live_positions.csv");
+    const cube = tried.filter((row) => row.object === "cube");
+    const { budget: size, text: triedText } = objects.cube.tried;
+    assert(cube.every((row) => row.KiB * 1024 === size));
+    assert.equal(values(study[3].get(size), objects.cube).thinParts, triedText);
+    for (const [column, method] of Object.entries({
+        solver: "adaptive",
+        grid: "grid",
+        smooth: "smooth",
+        plain: "plain",
+    })) {
+        const { near, kept } = study[3].get(size)[method];
+        assert(Math.abs(cube[0][column + "_near"] - near) < 1e-7, "cube position " + method);
+        assert.equal(Number(cube[0][column + "_kept"]), kept);
+    }
+    const lowest = (measure) =>
+        cube.filter((row) =>
+            ["grid", "smooth"].every(
+                (other) => +row["solver_" + measure] < +row[`${other}_${measure}`],
+            ),
+        ).length;
+    assert.equal(lowest("near"), cube.length);
+    const broken = (method) =>
+        cube.filter((row) => row[method + "_pieces"] !== row.original_pieces).length;
+    assert.equal(
+        triedText,
+        `In all ${cube.length} positions tried, the solver had the lowest error near the ` +
+            `surface. Its cube broke in ${broken("solver")} of them, the grid's in ` +
+            `${broken("grid")} and the smoother grid's in ${broken("smooth")}.`,
+    );
+    says(
+        `In all ${cube.length} positions the solver had a lower error near the surface than both ` +
+            `grids. Over the whole volume it was lower in ${lowest("volume")}.`,
+    );
+    assert.equal(lowest("volume"), 11);
+    assert(+cube[0].grid_volume < +cube[0].solver_volume);
+    const lead = Math.round(100 * (1 - cube[0].grid_volume / cube[0].solver_volume));
+    says(`In the position shown here the 8-bit grid is lower, by ${lead}%.`);
+    says(
+        `The 8-bit grid left more than one piece in ${broken("grid")} of the ${cube.length}, the ` +
+            `smoother grid in ${broken("smooth")} and the solver in ${broken("solver")}.`,
+    );
+    const most = Math.max(...cube.map((row) => +row.grid_pieces));
+    assert.equal(+cube[0].grid_pieces, most);
+    assert.equal(cube.filter((row) => +row.grid_pieces === most).length, 4);
+    says(`one of four where the 8-bit grid left ${most}, the most of all`);
+    const positions = tried.filter((row) => row.object === "orbits");
+    assert(positions.every((row) => row.smooth_kept === row.total));
+    assert(positions.every((row) => +row.smooth_near < +row.solver_near));
+    says(
+        "The smoother grid also kept every point, and there its error near the surface was " +
+            `lower than the solver's in all ${positions.length}.`,
+    );
     const kept = positions.map((row) => Number(row.grid_kept));
     assert(positions.every((row) => row.solver_kept === row.total));
     const own = positions.findIndex((row) => row.turn_y === "30" && row.turn_x === "0");
@@ -510,11 +562,9 @@ async function checkWords(study) {
     says("one of the two positions nearest the median, the one where the grid keeps more");
     assert.equal(kept.filter((n) => n === 768).length, 1);
     const least = Math.round((100 * Math.min(...kept)) / 768);
-    says(
-        `In ${kept.length} moved and tilted positions the solver kept every point inside the rings there.`,
-    );
-    says(`The 8-bit grid kept ${least}% to all of them, and`);
-    says(`In one of the ${kept.length} positions the grid kept every point`);
+    says(`In all ${kept.length} positions the solver kept every point.`);
+    says(`The 8-bit grid kept ${least}% to all of them.`);
+    says(`In one of the ${kept.length} positions it kept every point`);
 }
 
 async function checkPage(page, study) {
@@ -542,8 +592,8 @@ async function checkPage(page, study) {
         await page.setViewportSize({ width: across, height });
         await page.goto(url);
         await ready();
-        assert.equal(await text("budget"), "8");
-        assert.equal(await text("name"), "Orbital rings");
+        assert.equal(await text("budget"), "32");
+        assert.equal(await text("name"), "Drilled cube");
         assert.equal(await page.getAttribute("html", "data-view"), "compare");
         assert(await page.locator("#divider").isVisible());
         assert(await page.locator("p[data-source=built-in]").count());
@@ -636,7 +686,7 @@ async function checkMissing(page, ready, text) {
     await page.route(files, broken);
     await page.goto(url);
     await page.waitForSelector("html[data-state=failed]");
-    await page.locator("#error").filter({ hasText: "Could not load Orbital rings" }).waitFor();
+    await page.locator("#error").filter({ hasText: "Could not load Drilled cube" }).waitFor();
     await page.unroute(files, broken);
     await page.click("[data-object=orbits]");
     await ready();
@@ -702,7 +752,10 @@ async function checkImports(page, ready, text, setBudget) {
     // Nothing is claimed about thin parts that nobody has marked.
     assert(!(await page.locator("tr[data-thin-only]").isVisible()));
     assert(!(await page.locator("[data-value=thinParts]").isVisible()));
-    assert.match(await text("headline"), /^At 8 KiB the solver is off by [\d.]+% of the box width/);
+    assert.match(
+        await text("headline"),
+        /^At 32 KiB the solver is off by [\d.]+% of the box width/,
+    );
     assert.match(await text("adaptive.near"), /^0\.\d{5}$/);
     // Every way back leads to the mesh on screen, and its slider still works.
     for (const [name, data, error] of [

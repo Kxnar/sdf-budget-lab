@@ -14,7 +14,7 @@
     <body>
         <header>
             <strong>SDF Budget Lab</strong>
-            <h1>Storing a 3D shape in <span data-value="budget">8</span> KiB</h1>
+            <h1>Storing a 3D shape in <span data-value="budget">32</span> KiB</h1>
             <nav aria-label="Project">
                 <a href="#how">How it works</a>
                 <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
@@ -53,7 +53,7 @@
                     </div>
                     <div id="fitting">
                         <label id="progressText" for="progress" role="status"
-                            >Loading Orbital rings…</label
+                            >Loading Drilled cube…</label
                         >
                         <small>Your file stays in this browser.</small>
                         <progress id="progress" max="1" value="0"></progress>
@@ -140,7 +140,7 @@
             <section id="control" aria-label="File size limit">
                 <div class="size">
                     <label for="budget">File size</label>
-                    <output for="budget"><span data-value="budget">8</span> KiB</output>
+                    <output for="budget"><span data-value="budget">32</span> KiB</output>
                 </div>
                 <div class="ruler">
                     <input
@@ -148,8 +148,8 @@
                         type="range"
                         min="0"
                         max="10"
-                        value="2"
-                        aria-valuetext="8 KiB"
+                        value="6"
+                        aria-valuetext="32 KiB"
                     />
                     <div id="ticks" aria-hidden="true"></div>
                 </div>
@@ -173,7 +173,7 @@
             <section id="objects" aria-label="Choose an object">
                 <p>These six shapes are precomputed.</p>
                 <div role="group" aria-label="Built-in shapes">
-                    <button data-object="orbits" aria-pressed="true" title="Orbital rings">
+                    <button data-object="orbits" aria-pressed="false" title="Orbital rings">
                         Orbits
                     </button>
                     <button data-object="ring" aria-pressed="false" title="Thin ring">Ring</button>
@@ -181,7 +181,7 @@
                         Spring
                     </button>
                     <button data-object="gear" aria-pressed="false" title="Spur gear">Gear</button>
-                    <button data-object="cube" aria-pressed="false" title="Drilled cube">
+                    <button data-object="cube" aria-pressed="true" title="Drilled cube">
                         Cube
                     </button>
                     <button data-object="knot" aria-pressed="false" title="Trefoil knot">
@@ -222,13 +222,19 @@
                     >
                 </p>
                 <p>
-                    The page opens on three thin rings at 8 KiB. In 12 moved and tilted positions
-                    the solver kept every point inside the rings there. The 8-bit grid kept 56% to
-                    all of them, and the page shows a position near the middle. The solver has a
-                    lower error near the surface than this grid in all 66 saved cases. The grid has
-                    the lower whole-volume error in 25, including every object at 8 KiB. On the gear
-                    at 8 and 12 KiB it also keeps more thin-part points. The solver leaves loose
-                    pieces around the gear or the cube in 9 of their 22 cases.
+                    The page opens on a drilled cube at 32 KiB, straight and centred. The cube was
+                    also moved and tilted. In all 12 positions the solver had a lower error near the
+                    surface than both grids. Over the whole volume it was lower in 11. In the
+                    position shown here the 8-bit grid is lower, by 1%. Whether something breaks off
+                    depends on the position. The 8-bit grid left more than one piece in 5 of the 12,
+                    the smoother grid in 1 and the solver in 2. This position is one of four where
+                    the 8-bit grid left 9, the most of all.
+                </p>
+                <p>
+                    The solver has a lower error near the surface than this grid in all 66 saved
+                    cases. The grid has the lower whole-volume error in 25, including every object
+                    at 8 KiB. On the gear at 8 and 12 KiB it also keeps more thin-part points. The
+                    solver leaves loose pieces around the gear or the cube in 9 of their 22 cases.
                 </p>
                 <p>
                     These six objects were used to develop the solver. They are not an independent
@@ -337,9 +343,12 @@
                 <p>
                     The grid's result also depends on where its samples land. At 4, 6 and 8 KiB it
                     keeps 586, 474 and 640 of the 768 points in the orbital rings. The rings were
-                    also moved and tilted at 8 KiB. In one of the 12 positions the grid kept every
+                    also moved and tilted at 8 KiB. In all 12 positions the solver kept every point.
+                    The 8-bit grid kept 56% to all of them. In one of the 12 positions it kept every
                     point, and in the others it lost some. The page uses one of the two positions
-                    nearest the median, the one where the grid keeps more.
+                    nearest the median, the one where the grid keeps more. The smoother grid also
+                    kept every point, and there its error near the surface was lower than the
+                    solver's in all 12.
                 </p>
                 <p>
                     In Cell cost, lines outline the bricks. Colour shows how many bytes are stored

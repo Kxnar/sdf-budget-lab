@@ -1,9 +1,9 @@
 // Fit the built-in objects and write the field files that the live page loads.
 //   live_fields OUTPUT_FOLDER OBJECT...
-//   live_fields positions INDEX...
-// The second form fits the upright orbital rings at 8 KiB in moved and tilted positions
-// and prints one CSV row for each. It measures how much the result depends on
-// where the object happens to lie.
+//   live_fields positions orbits|cube INDEX...
+// The second form fits the upright orbital rings at 8 KiB, or the cube at 32 KiB, in moved
+// and tilted positions and prints one CSV row for each. It measures how much the result
+// depends on where the object happens to lie.
 //
 // A file is a four-byte little-endian header length, a JSON header and then, for
 // each budget, the solver's payload and the grid's payload.
@@ -127,7 +127,7 @@ struct Position {
     Vec3 turn, shift; // Degrees about x, then y, then z. Then a move in grid steps.
 };
 
-// Below 8 KiB's grid step of 2/19, so that the outer ring stays in the domain.
+// Below one grid step, so that the objects stay in the domain.
 const std::vector<Position> positions{
     {{0, 0, 0}, {0, 0, 0}},    {{0, 0, 0}, {.5, 0, 0}},      {{0, 0, 0}, {0, .5, 0}},
     {{0, 0, 0}, {0, 0, .5}},   {{0, 0, 0}, {.5, .5, .5}},    {{0, 0, 0}, {.25, .25, .25}},
@@ -147,26 +147,33 @@ Vec3 turned(Vec3 p, Vec3 degrees, bool back) {
     return p;
 }
 
-void print(unsigned index) {
-    constexpr unsigned budget = 8 * 1024;
+void print(const std::string& name, unsigned index) {
+    const bool rings = name == "orbits";
+    if (!rings && name != "cube") {
+        throw std::invalid_argument("No positions for " + name);
+    }
+    const unsigned id = rings ? orbits_id : cube_id;
+    const std::size_t kib = rings ? 8 : 32, budget = kib * 1024;
     const Vec3 turn = positions.at(index).turn, steps = positions.at(index).shift;
-    const Vec3 shift = steps * (2. / 19);
+    const Vec3 shift = steps * (2. / (brick::PackedGrid::largest(budget, 8) - 1));
     const Shape source = moved(
-        upright_orbits(), [=](Vec3 p) { return turned(p, turn, false) + shift; },
+        rings ? upright_orbits() : shape(cube_id),
+        [=](Vec3 p) { return turned(p, turn, false) + shift; },
         [=](Vec3 p) { return turned(p - shift, turn, true); });
-    Scene scene(source, orbits_id);
+    Scene scene(source, id);
     const auto solution = scene.solve(budget);
-    const auto plain = ByteGrid::plain(source.distance, budget);
     std::ostringstream row;
-    row << index << "," << turn.x << "," << turn.y << "," << turn.z << "," << steps.x << ","
-        << steps.y << "," << steps.z << "," << source.centres.size();
+    row << name << "," << kib << "," << index << "," << turn.x << "," << turn.y << "," << turn.z
+        << "," << steps.x << "," << steps.y << "," << steps.z << "," << source.centres.size() << ","
+        << pieces(source.distance);
     const auto add = [&](const auto& field) {
         const auto m = scene.probes.measure(field);
-        row << "," << m.inside << "," << pieces_of(field) << "," << m.near;
+        row << "," << m.inside << "," << pieces_of(field) << "," << m.near << "," << m.volume;
     };
     add(solution.field);
     add(solution.grid);
-    add(plain);
+    add(SmoothGrid(source.distance, training_for(source, id), budget));
+    add(ByteGrid::plain(source.distance, budget));
     std::cout << row.str() + "\n";
 }
 } // namespace
@@ -176,9 +183,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     try {
-        for (int i = 2; i < argc; ++i) {
-            if (std::string(argv[1]) == "positions") {
-                print(std::stoul(argv[i]));
+        const bool moving = std::string(argv[1]) == "positions";
+        for (int i = moving ? 3 : 2; i < argc; ++i) {
+            if (moving) {
+                print(argv[2], std::stoul(argv[i]));
             } else {
                 write(argv[1], argv[i]);
             }

@@ -44,7 +44,10 @@ export function values(result, model) {
     const text = {
         name: model.name,
         headline: headline(result),
-        thinParts: thinParts(result, model.thin),
+        thinParts:
+            model.tried?.budget === result.budget
+                ? model.tried.text
+                : thinParts(result, model.thin),
         errors: errors(result),
         "adaptive.leaves": adaptive.leaves.toLocaleString("en-US"),
         "grid.side": String(grid.side),

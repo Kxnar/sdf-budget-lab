@@ -12,7 +12,20 @@ const builtIn = [
     },
     { key: "spring", id: 4, name: "Coil spring", thin: "the coil", camera: [0.3, 0.34, 2.13, 0] },
     { key: "gear", id: 1, name: "Spur gear", thin: "the teeth", camera: [0.42, 0.48, 2.03, 0] },
-    { key: "cube", id: 3, name: "Drilled cube", thin: "the bars", camera: [-0.59, 0.47, 2.3, 0] },
+    {
+        key: "cube",
+        id: 3,
+        name: "Drilled cube",
+        thin: "the bars",
+        camera: [-0.59, 0.47, 2.0, 0],
+        // Shown at this size instead of the points kept. From tests/live_positions.csv.
+        tried: {
+            budget: 32 * 1024,
+            text:
+                "In all 12 positions tried, the solver had the lowest error near the surface. " +
+                "Its cube broke in 2 of them, the grid's in 5 and the smoother grid's in 1.",
+        },
+    },
     {
         key: "knot",
         id: 0,
@@ -31,4 +44,4 @@ export function imported(file) {
 // The slider's stops, as in src/apps/live_fields.cpp.
 export const budgets = [4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].map((kib) => kib * 1024);
 
-export const opening = { object: "orbits", budget: 8 * 1024, view: "compare" };
+export const opening = { object: "cube", budget: 32 * 1024, view: "compare" };

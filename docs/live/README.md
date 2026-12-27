@@ -1,7 +1,7 @@
 # Live page
 
 Pick an object, drag the memory budget and compare the C++ solver with an 8-bit grid
-under the same limit. The page opens on three thin rings at 8 KiB.
+under the same limit. The page opens on a drilled cube at 32 KiB.
 
 The fields for the six objects were computed beforehand by the native C++ solver. The page
 loads them and does no fitting for them. Your own mesh is fitted in the browser by the same
@@ -100,7 +100,7 @@ interpolation keeps more points and leaves fewer pieces. How it works gives thos
 a separate study, with a grid that was fitted again for that reading. Its near-surface error
 for the 66 cases has a row in the table. The solver is lower in 47 of them, by 28% at the
 median over all 66. That grid is lower in the other 19, all at 32 KiB or less, among them the
-orbital rings at 8 KiB that the page opens with. The rows named `smooth` in
+orbital rings at 8 KiB. The rows named `smooth` in
 [live_measurements.csv](../../tests/live_measurements.csv) have its other measurements.
 
 Results for the grid also depend on where its samples land. The orbital rings were measured
@@ -108,10 +108,19 @@ at 8 KiB in [12 moved and tilted positions](../../tests/live_positions.csv). The
 all 768 points in each. The grid kept 428 to 768, and all of them in one position. The page
 shows the rings turned by 30° about y, where the grid keeps 640. The median is 606, and 572
 is equally close to it. The original has 4 pieces, and so has the solver in every position.
-To make those rows again, run
+With smoother reading the grid also kept all 768 points, and its near-surface error was lower
+than the solver's in all 12.
+
+The cube was measured in the same way at 32 KiB, because the page opens with it. The solver had
+the lower near-surface error than both grids in all 12 positions, and the lower whole-volume
+error in 11. In the page's own position, the first row, the 8-bit grid is lower by 1%. It left
+more than one piece in 5 positions, the smoother grid in 1 and the solver in 2. The page's
+position is one of four where the 8-bit grid left 9 pieces, the most of all. To make the rows
+again, run
 
 ```sh
-build-live/live_fields positions 0 1 2 3 4 5 6 7 8 9 10 11
+build-live/live_fields positions orbits 0 1 2 3 4 5 6 7 8 9 10 11
+build-live/live_fields positions cube 0 1 2 3 4 5 6 7 8 9 10 11
 ```
 
 ## Drawing
@@ -134,7 +143,7 @@ request stops this after the strips under way. Work is handed over slightly earl
 many graphics cards lower their clock when they are idle between frames.
 
 Add `?slow=16` to the address to draw everything 16 times over, which shows what a slower
-graphics card gets. On that laptop, with four other busy processes, dragging the opening view
+graphics card gets. On that laptop, with four other busy processes, dragging the orbital rings at 8 KiB
 gave
 
 | Address | While dragging | Frames a second | Sharp after letting go |
@@ -145,7 +154,7 @@ gave
 
 The last column includes 0.2 s before the page starts to sharpen.
 
-Normals average the field over 0.034 units. Sharp edges can look uneven and loose
+Normals average the field over 0.026 units. Sharp edges can look uneven and loose
 fragments can remain. They are in the stored field and are drawn as they are.
 
 Cell cost outlines the bricks and colours each of 512 equal regions of the cube by the bytes
@@ -200,7 +209,8 @@ at all.
 
 `data-value` names: `headline`, `errors`, `name`, `budget`, `adaptive.leaves`, `grid.side`,
 `fit` and `solve` for imports, and `bytes`, `kept`, `near` and `volume` after `adaptive.`,
-`grid.` or `plain.`. `thinParts` is a sentence about the points kept. `grid.smooth` is the
+`grid.` or `plain.`. `thinParts` is a sentence about the points kept. For the cube at 32 KiB it
+is about the 12 positions instead. `grid.smooth` is the
 near-surface error of the grid fitted for Catmull-Rom as a percentage of the box width, with
 `data-measure="smooth"`. Only the six objects have it.
 

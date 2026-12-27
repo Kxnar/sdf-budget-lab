@@ -311,6 +311,7 @@ inline Distance formula(unsigned id) {
 }
 
 constexpr unsigned orbits_id = 2;
+constexpr unsigned cube_id = 3;
 constexpr unsigned ring_id = 5;
 constexpr unsigned mesh_id = 6;
 constexpr double tau = 6.283185307179586;
