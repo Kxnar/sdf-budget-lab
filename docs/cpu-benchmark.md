@@ -467,12 +467,14 @@ for name in clang v3 generic; do serial_run "$name" 24; done
 ## Packed fields and NanoVDB level sets
 
 On one Ryzen 7 5700U thread (GCC 16.2.1, load 1.44–1.48), packed queries were faster in
-both orders across four shapes at 384, 512, 768 and 1,024 KiB, but NanoVDB had lower mean
-and maximum error throughout the shared active band.
-Outside the band NanoVDB clamps distance to a signed background, so the whole-domain
-comparison penalises it for distances it cannot represent.
-Neither grid fit 8–64 KiB in the [size sweep](nanovdb/sizes.csv), and the torus Fp8 grid
-reached the [search limit](nanovdb-plan.md) at 1,024 KiB.
+both orders at 384, 512, 768 and 1,024 KiB, but NanoVDB had lower mean and maximum
+error in every shared-band comparison.
+Across the 16 shape–cap pairs per encoding, median NanoVDB/packed time ratios ranged from
+2.45 to 3.24, while median packed/NanoVDB mean absolute error ratios were 5.09 (float)
+and 4.39 (Fp8) near the surface and 8.30 and 21.81 respectively in the shared band.
+NanoVDB truncates distances outside its band, which inflates whole-domain errors.
+
+[Size sweep](nanovdb/sizes.csv) · [Search rule](nanovdb-plan.md) · No fits at 8–64 KiB · Torus Fp8 at the search limit at 1,024 KiB
 
 | [Query set](nanovdb/cells.csv) | [Packed faster](nanovdb/rounds.csv) | Packed lower mean absolute error | Packed lower maximum error |
 | --- | ---: | ---: | ---: |
