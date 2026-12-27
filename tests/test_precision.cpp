@@ -159,6 +159,10 @@ void malformed_allocations() {
     check(PackedField(tree, a).bytes() == a.bytes, "Exact branch and leaf capacity");
     tree.spatial.nodes[0].field.first_child = 2;
     rejects([&] { PackedField field(tree, a); });
+    rejects([&] { PrecisionDP invalid(tree, 512); });
+    tree.spatial.nodes[0].field.first_child = std::numeric_limits<std::uint32_t>::max();
+    rejects([&] { PrecisionDP invalid(tree, 512); });
+    rejects([&] { PackedField field(tree, a); });
 }
 
 void full_fields() {
@@ -211,6 +215,11 @@ void selective_refinement() {
     const auto fit = sample_queries(*oracle, 10000, 201, .5, .0175);
     const Distance truth = [&](Vec3 p) { return oracle->distance(p); };
     PrecisionTree tree(truth, fit, 5);
+    const auto first = tree.spatial.nodes[0].field.first_child;
+    tree.spatial.nodes[0].field.first_child = std::numeric_limits<std::uint32_t>::max();
+    rejects([&] { tree.refine_depth_six(truth, fit, 1); });
+    rejects([&] { tree.refine_depth_seven(truth, fit, 1); });
+    tree.spatial.nodes[0].field.first_child = first;
     const auto original = PrecisionDP(tree, 32768, Encoding::q8).allocate(32768);
     const auto old_nodes = tree.nodes;
     const auto none = tree.refine_depth_six(truth, fit, 0);
