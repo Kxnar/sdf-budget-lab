@@ -265,7 +265,41 @@ def speed_lines(query, index):
     return "\n".join(out) + "\n"
 
 
-def follow_up_lines(cells, controls, extra, payloads, timing):
+def resolution_lines(cells, pairs, resolution):
+    """Mesh checks on three grids. The middle one must repeat the rows it is compared with."""
+    found = {(r["shape"], int(r["kib"]), r["method"], int(r["side"])): r for r in resolution}
+    methods, sides = {OURS: "Continuous bricks", **GRIDS}, (97, 129, 161)
+    require(len(found) == len(resolution), "Duplicate resolution rows")
+    require(
+        found.keys() == {(s, k, m, n) for s, k in pairs for m in methods for n in sides},
+        "Missing or unexpected resolution rows",
+    )
+    for s, k in pairs:
+        for m in methods:
+            for name in ("loose", "mesh_failed"):
+                require(
+                    int(found[s, k, m, 129][name]) == cells[s, k, m][name],
+                    f"Mesh rows disagree for {s}, {k}, {m}",
+                )
+    out = ["| Method | Loose pieces | Bad meshes | Bad at 4 to 32 KiB | Bad at 64 and 128 KiB |"]
+    out.append("| :-- | --: | --: | --: | --: |")
+    for method, label in methods.items():
+        row = []
+        for name, caps in (
+            ("loose", CAPS),
+            ("mesh_failed", CAPS),
+            ("mesh_failed", CAPS[:4]),
+            ("mesh_failed", CAPS[4:]),
+        ):
+            counts = [
+                sum(int(found[s, k, method, n][name]) for s, k in pairs if k in caps) for n in sides
+            ]
+            row.append(" / ".join(map(str, counts)))
+        out.append(f"| {label} | {' | '.join(row)} |")
+    return out
+
+
+def follow_up_lines(cells, controls, extra, payloads, timing, resolution):
     """Summarise the grids and readings that were added after the final test."""
     shapes = [row["shape"] for row in controls]
     pairs = [(s, k) for s in shapes for k in CAPS]
@@ -314,6 +348,10 @@ def follow_up_lines(cells, controls, extra, payloads, timing):
         " its size. Each kind of payload, read both ways:\n"
     )
     out += summary(cells, pairs, READINGS)
+    out.append(
+        "\nThe mesh checks on grids of 97³ / 129³ / 161³ points. The tables above use 129³.\n"
+    )
+    out += resolution_lines(cells, pairs, resolution)
     out.append("\nQuery time, one point at a time, median over shapes and range:\n")
     out.append(
         "| Points | KiB | Cubic / trilinear grid | Bricks / cubic grid |"
@@ -336,7 +374,8 @@ def follow_up_lines(cells, controls, extra, payloads, timing):
 
 
 def load_follow_up(folder=FOLLOW_UP):
-    return load_cells(folder), read(folder / "same-payload.csv"), read(folder / "timing.csv")
+    rows = (read(folder / f"{name}.csv") for name in ("same-payload", "timing", "resolution"))
+    return load_cells(folder), *rows
 
 
 def replace_tables(text, tables, start=START):

@@ -206,8 +206,9 @@ class Triangles {
     }
 };
 
-inline Mesh extract(const Distance& field) {
-    constexpr int n = 128, s = n + 1, t = s * s;
+// On a grid of n cells per axis.
+inline Mesh extract(const Distance& field, int n = 128) {
+    const int s = n + 1, t = s * s;
     std::vector<unsigned char> signs(s * s * s);
     for (int z = 0; z < s; ++z) {
         for (int y = 0; y < s; ++y) {
