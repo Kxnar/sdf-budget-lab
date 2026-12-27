@@ -713,6 +713,56 @@ async function checkImports(page, ready, text, setBudget) {
     assert(!(await page.locator("aside [data-source=import]").isVisible()));
 }
 
+// A picture made in strips must be the same as one drawn in one go.
+async function checkStrips(page) {
+    await page.goto(url + "checks");
+    const result = await page.evaluate(async () => {
+        const { renderer } = await import("./render.js");
+        const { loadFields } = await import("./fields.js");
+        const { objects } = await import("./objects.js");
+        const canvas = document.createElement("canvas");
+        canvas.style = "width:180px;height:120px";
+        document.body.append(canvas);
+        const { gl, upload, still, draw } = await renderer(canvas);
+        const field = (await loadFields("orbits")).get(8192);
+        const [yaw, tilt, zoom, shift] = objects.orbits.camera;
+        await upload(field);
+        // The finished picture is still bound for reading.
+        const read = () => {
+            const pixels = new Uint8Array(4 * canvas.width * canvas.height);
+            const area = [0, 0, canvas.width, canvas.height];
+            gl.readPixels(...area, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            return pixels;
+        };
+        const differences = [];
+        for (const view of ["compare", "cost"]) {
+            const camera = { yaw, tilt, zoom, shift, divider: 0.5, view };
+            const details = [];
+            await new Promise((resolve) => {
+                new MutationObserver((_, observer) => {
+                    details.push(canvas.dataset.detail);
+                    if (canvas.dataset.detail !== "sharp") return;
+                    observer.disconnect();
+                    resolve();
+                }).observe(canvas, { attributeFilter: ["data-detail"] });
+                draw(camera, false);
+            });
+            const strips = read();
+            still(camera);
+            const whole = read();
+            const drawn = whole.filter((v, i) => i % 4 === 3 && v).length;
+            differences.push([strips.filter((v, i) => v !== whole[i]).length, drawn, details]);
+        }
+        return { differences, size: [canvas.width, canvas.height] };
+    });
+    assert.deepEqual(result.size, [270, 180]);
+    for (const [different, drawn, details] of result.differences) {
+        assert.equal(different, 0, "Strips change the picture");
+        assert(drawn > 5000, "Empty picture");
+        assert(details.length > 1, "The first picture should be a small one");
+    }
+}
+
 async function open(browser, errors) {
     const context = await browser.newContext({ reducedMotion: "reduce" });
     const page = await context.newPage();
@@ -745,6 +795,7 @@ async function main() {
         const errors = [];
         const [fields, page] = [await open(browser, errors), await open(browser, errors)];
         await Promise.all([checkFields(fields, files, torus()), checkPage(page, study)]);
+        await checkStrips(fields);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

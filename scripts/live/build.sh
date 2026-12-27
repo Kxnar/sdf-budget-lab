@@ -56,5 +56,6 @@ EMCC_CORES=1 BINARYEN_CORES=1 em++ -O3 -msimd128 -fexceptions "$out"/objects/was
 wait $!
 if [[ $check == --check ]]; then
     "$native" "$out/objects/native-live_native.o" "${library[@]}" -o "$out/native"
+    node tests/live_pace.mjs "$out/site"
     node tests/live.cjs "$out"
 fi

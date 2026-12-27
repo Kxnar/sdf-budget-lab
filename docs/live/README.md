@@ -44,6 +44,9 @@ headless Chromium beside a [native decoder](../../tests/live_native.cpp).
 - For three objects, both ray searches are compared with 1,500 plain samples along each ray.
 - The page is stepped through all 66 recorded cases and its text compared with that file.
   The fixed sentences about where each method wins are tested against it too.
+- The choice of picture size is tested with [simulated graphics cards](../../tests/live_pace.mjs)
+  that need 5 to 3,000 ms for a sharp picture. A picture drawn in strips must equal one drawn at
+  once.
 - Both layouts, keyboard control, missing field files, imports, rejected files, cancelling,
   the explorer and the fallback are exercised with reduced motion.
 
@@ -119,7 +122,19 @@ skip the parts of the index where every brick in reach is positive.
 
 This costs more than drawing the grid. On a laptop's integrated Radeon graphics, a full frame
 of the solver's field at 1562 by 1000 pixels took 55 to 95 ms, and the grid's 11 to 17 ms.
-While something is dragged the page draws 438 by 280 pixels, which took 15 to 22 ms.
+
+[pace.js](pace.js) chooses the size of the picture from measured times. While something moves,
+it draws as many pixels as fit into about 30 frames a second. Then it draws the picture again
+at twice the width until it is sharp, in short strips and out of sight. A new
+request stops this after the current strip. Add `?slow=16` to the address to draw everything
+16 times over, which shows what a slower graphics card gets. On that laptop, dragging the opening view gave
+
+| Address | While dragging | Frames a second | Sharp after letting go |
+|:--|:--|--:|--:|
+| plain | about 1000 by 660 | 31 | 0.3 s |
+| `?slow=4` | about 520 by 350 | 30 | 0.6 s |
+| `?slow=16` | about 200 by 130 | 30 | 1.1 s |
+| `?slow=64` | 82 by 55 | 21 | 5.9 s |
 
 Normals average the field over 0.034 units. Sharp edges can look uneven and loose
 fragments can remain. They are in the stored field and are drawn as they are.
@@ -138,7 +153,7 @@ above the regions are left out.
 | `objects.js` | Object list, cameras, opening view and slider stops |
 | `engine.js`, `fields.js` | Finds the result for an object and budget. Reads field files. |
 | `worker.js`, `mesh.js` | Fits an imported mesh with the C++ code. Reads OBJ and STL. |
-| `render.js`, `trace.glsl` | WebGL setup and shading |
+| `render.js`, `pace.js`, `trace.glsl` | WebGL setup, picture size and shading |
 | `grid.js`, `grid.glsl`, [`live_grid.hpp`](../../src/apps/live_grid.hpp) | The 8-bit grid and how it is read |
 | `codec.js`, `codec.glsl`, [`live_codec.hpp`](../../src/apps/live_codec.hpp) | The solver's leaf encoding |
 
@@ -159,7 +174,7 @@ at all.
 
 | Element | Notes |
 |:--|:--|
-| `#canvas` | Transparent background. It can be any size. Drag and arrow keys rotate. |
+| `#canvas` | Transparent background. It can be any size. Drag and arrow keys rotate. `data-detail` is `sharp`, or the size of the picture on screen while it is coarser. |
 | `#stage` | Holds the canvas. Gets `aria-busy`. |
 | `button[data-view]` | `compare`, `surface` or `cost`. Gets `aria-pressed`. |
 | `#split`, `#divider` | Shown in Compare. `--divider` is set on `#split`. Both must span the canvas width. |

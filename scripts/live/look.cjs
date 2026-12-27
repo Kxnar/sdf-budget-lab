@@ -57,7 +57,7 @@ async function main() {
         const flush = ({ gl }) =>
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
         window.drawFine = async (id) => {
-            const { gl, loc, draw } = window.fine;
+            const { gl, loc, still } = window.fine;
             const samples = new Float32Array(await get(id + ".fine"));
             const n = Math.round(Math.cbrt(samples.length));
             const lowest = samples.slice();
@@ -75,7 +75,7 @@ async function main() {
             gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG32F, n, n, n, 0, gl.RG, gl.FLOAT, pairs);
             gl.uniform2f(loc("gridRange"), 0, 1);
             gl.uniform1i(loc("resolution"), n);
-            draw(view(id, -1), false);
+            still(view(id, -1));
             flush(window.fine);
         };
         window.drawField = async (id, kib, method, side) => {
@@ -85,7 +85,7 @@ async function main() {
                 adaptive: { data: brick },
                 grid: { data: grid, side },
             });
-            window.main.draw(view(id, method === "brick" ? 2 : -1), false);
+            window.main.still(view(id, method === "brick" ? 2 : -1));
             flush(window.main);
         };
     });
