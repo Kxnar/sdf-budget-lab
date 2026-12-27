@@ -7,6 +7,13 @@ was 1.91, within the 2× target. **NanoVDB still had lower maximum band error in
 pairs**, including every Fp8 pair. The allocator minimizes fitting squared error and
 has no worst-case guarantee.
 
+**Two limits on this comparison.** The fit gives each leaf its own coefficients, so
+values can jump at cell faces. Check that before using the field for ray marching or
+meshing. NanoVDB also stored plain distance samples at its voxels, while the sparse
+field used fitted values. On the development points the fit cut mean error to about a
+quarter of what vertex samples gave with the same candidate rule, so much of the gain
+comes from the fit rather than from the storage format.
+
 | Sparse / reference, median of 16 paired ratios | f32 | q8 |
 | --- | ---: | ---: |
 | Near MAE / NanoVDB | 0.400 | 0.170 |
