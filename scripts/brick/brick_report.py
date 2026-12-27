@@ -50,12 +50,12 @@ def load(folder):
     return cells, controls, shapes, read(folder / "timing.csv")
 
 
-def record(cells, pairs, rival, measure, better=min):
+def record(cells, pairs, rival, measure):
     """Wins, ties and losses of the bricks, and the paired ratios."""
     score, ratios = [0, 0, 0], []
     for shape, cap in pairs:
         ours, theirs = (cells[shape, cap, m][measure] for m in ("brick", rival))
-        score[1 if ours == theirs else 0 if better(ours, theirs) == ours else 2] += 1
+        score[1 if ours == theirs else 0 if ours < theirs else 2] += 1
         ratios.append(ours / theirs if theirs else float("nan"))
     return "/".join(map(str, score)), ratios
 
@@ -67,6 +67,45 @@ def total(cells, pairs, method, measure):
 def kept(cells, pairs, method):
     found, count = (total(cells, pairs, method, m) for m in ("kept", "centres"))
     return f"{found / count:.2%}" if count else "—"
+
+
+def targets(cells, pairs):
+    """Score the five targets of docs/brick-plan.md against each opponent."""
+    rows = []
+    small = [(s, k) for s, k in pairs if k <= 8]
+    for name, measure, limit in (("volume", "volume_mean", 0.85), ("near", "near_mean", 0.60)):
+        row = [f"Lower {name} error in ≥90%, median ratio ≤{limit:.2f}"]
+        for rival in RIVALS:
+            score, ratios = record(cells, pairs, rival, measure)
+            wins = int(score.split("/")[0])
+            hit = wins >= 0.9 * len(pairs) and median(ratios) <= limit
+            row.append(f"{wins}/{len(pairs)}, {median(ratios):.2f} · {'hit' if hit else 'miss'}")
+        rows.append(row)
+    row = ["No fewer thin parts kept, in total and at 4–8 KiB"]
+    for rival in RIVALS:
+        hit = all(
+            total(cells, group, "brick", "kept") >= total(cells, group, rival, "kept")
+            for group in (pairs, small)
+        )
+        shares = [
+            f"{kept(cells, group, 'brick')} vs {kept(cells, group, rival)}"
+            for group in (pairs, small)
+        ]
+        row.append(f"{'; '.join(shares)} · {'hit' if hit else 'miss'}")
+    rows.append(row)
+    for label, measures in (
+        ("No more wrong rays", ("missed", "false")),
+        ("No more bad meshes", ("mesh_failed",)),
+    ):
+        row = [label]
+        for rival in RIVALS:
+            ours, theirs = (
+                sum(total(cells, pairs, m, measure) for measure in measures)
+                for m in ("brick", rival)
+            )
+            row.append(f"{ours:,} vs {theirs:,} · {'hit' if ours <= theirs else 'miss'}")
+        rows.append(row)
+    return rows
 
 
 def lines(cells, controls, shapes, timing):
@@ -92,6 +131,10 @@ def lines(cells, controls, shapes, timing):
             f"| {label} | {errors[0]:.5f} | {errors[1]:.5f} | {kept(cells, pairs, method)} |"
             f" {counts[0]:,} | {counts[1]:,} | {counts[2]}/{len(pairs)} |"
         )
+    out.append("\n### Targets\n")
+    out.append("| Target | Against plain q8 grid | Against Gauss q8 |")
+    out.append("| :-- | --: | --: |")
+    out += [f"| {' | '.join(row)} |" for row in targets(cells, pairs)]
     out.append("\n### Case by case\n")
     out.append(
         "Wins/ties/losses for the bricks, then the median paired error ratio and the worst one."
@@ -109,6 +152,17 @@ def lines(cells, controls, shapes, timing):
                 score, ratios = record(cells, chosen, rival, measure)
                 row += [score, f"{median(ratios):.2f}", f"{max(ratios):.2f}"]
             out.append(f"| {LABELS[rival]} | {name} | {' | '.join(row)} |")
+    out.append("\nThe same count for surfaces, where ties are common.\n")
+    out.append("| Against | Shapes | Missed rays | False rays | Bad meshes |")
+    out.append("| :-- | :-- | --: | --: | --: |")
+    for rival in RIVALS + CONTROLS[:2]:
+        for name, group in (("thin", thin), ("thick", thick)):
+            chosen = [(s, k) for s, k in pairs if s in group]
+            if chosen:
+                scores = [
+                    record(cells, chosen, rival, m)[0] for m in ("missed", "false", "mesh_failed")
+                ]
+                out.append(f"| {LABELS[rival]} | {name} | {' | '.join(scores)} |")
     out.append("\n### By budget\n")
     out.append(
         "| KiB | Method | Volume error | Near error | Thin parts kept | Missed | False | Bad"
@@ -117,7 +171,7 @@ def lines(cells, controls, shapes, timing):
     out.append("| --: | :-- | --: | --: | --: | --: | --: | --: |")
     for cap in CAPS:
         chosen = [(s, cap) for s in shapes]
-        for method in ("brick",) + RIVALS:
+        for method in ("brick",) + RIVALS + CONTROLS[:1]:
             errors = [mean(cells[s, k, method][m] for s, k in chosen) for m in MEASURES]
             counts = [total(cells, chosen, method, m) for m in ("missed", "false", "mesh_failed")]
             out.append(
