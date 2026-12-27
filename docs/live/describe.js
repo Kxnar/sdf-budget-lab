@@ -28,7 +28,10 @@ export function errors({ adaptive, grid }) {
     );
 }
 
-const time = (ms) => (ms < 0.1 ? "under 0.1 ms" : ms < 1000 ? ms.toFixed(1) + " ms" : (ms / 1000).toFixed(1) + " s");
+function time(ms) {
+    if (ms < 0.1) return "under 0.1 ms";
+    return ms < 1000 ? ms.toFixed(1) + " ms" : (ms / 1000).toFixed(1) + " s";
+}
 
 // Every value the page can show, by the name used in its data-value attributes.
 export function values(result, model, fitMs) {

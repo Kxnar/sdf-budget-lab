@@ -137,7 +137,8 @@ async function prepare(page) {
             layout(location=0) out highp uvec4 values;
             void main() {
                 vec3 p = texelFetch(probes, ivec2(gl_FragCoord.xy), 0).xyz;
-                values = uvec4(floatBitsToUint(adaptive(p)), floatBitsToUint(uniformGrid(p)), 0u, 1u);
+                vec2 value = vec2(adaptive(p), uniformGrid(p));
+                values = uvec4(floatBitsToUint(value), 0u, 1u);
             }`,
         );
         window.decode = (result, points) => {
@@ -171,7 +172,8 @@ async function prepare(page) {
                     float start = max(enter.x, max(enter.y, enter.z));
                     float end = min(leave.x, min(leave.y, leave.z));
                     vec3 face;
-                    float hit = start < end ? walk(origin, forward, inverse, start, end, face) : -1.;
+                    float hit = -1.;
+                    if (start < end) hit = walk(origin, forward, inverse, start, end, face);
                     // The lowest value found before the hit, and the value just after it.
                     float before = 1., after = -1.;
                     if (start < end) {
@@ -220,15 +222,17 @@ async function checkSolver(page, study, mesh, ready) {
     let worst = 0;
     const fits = [];
     for (let id = 0; id <= meshId; id++) {
-        await page.evaluate(
+        const first = await page.evaluate(
             ([id, budget, mesh]) => window.compute(id, budget, mesh),
             [id, caps[0], id === meshId ? mesh : undefined],
-        ).then((r) => fits.push(Math.round(r.fitMs)));
+        );
+        fits.push(Math.round(first.fitMs));
         await ready;
         for (const cap of caps) {
             const key = id + "-" + cap;
             const raw = fs.readFileSync(path.join(out, key + ".points"));
-            const rows = new Float64Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+            const rows = new Float64Array(raw.length / 8);
+            Buffer.from(rows.buffer).set(raw);
             const points = [];
             for (let i = 0; i < rows.length; i += width) points.push(...rows.slice(i, i + 3), 0);
             const result = await page.evaluate(
@@ -283,11 +287,12 @@ async function checkSolver(page, study, mesh, ready) {
                 const cap = budgetAt(step);
                 const { adaptive, grid } = await window.compute(id, cap);
                 const { side } = grid;
+                const packed = 20 * adaptive.cells + (4 * (adaptive.cells - 1)) / 7;
                 if (
                     stepAt(cap) !== step ||
                     adaptive.data.byteLength > cap ||
                     grid.data.byteLength > cap ||
-                    adaptive.data.byteLength !== 20 * adaptive.cells + (4 * (adaptive.cells - 1)) / 7 ||
+                    adaptive.data.byteLength !== packed ||
                     grid.data.byteLength !== side ** 3 + 8 ||
                     (side + 1) ** 3 + 8 <= cap
                 ) {
@@ -330,14 +335,17 @@ async function checkWords(study) {
     const { headline, errors, winners } = await load("describe.js");
     const { objects } = await load("objects.js");
     const html = fs.readFileSync(path.join(site, "index.html"), "utf8").replace(/\s+/g, " ");
-    const result = (id, cap) => ({ budget: cap, total: study[`${id}-${cap}`].grid.total, ...study[`${id}-${cap}`] });
+    const result = (id, cap) => {
+        const row = study[id + "-" + cap];
+        return { budget: cap, total: row.grid.total, ...row };
+    };
     assert.equal(
         headline(result(5, 8192), objects.ring.thin),
         "At 8 KiB the solver keeps all of the ring and the plain grid keeps none.",
     );
     assert.match(errors(result(0, 8192)), /^The grid has the lower error, near/);
     // The fixed sentences on the page must stay true of the recorded study.
-    const wins = Object.keys(study).map((key) => [key[0], winners(result(...key.split("-").map(Number)))]);
+    const wins = Object.keys(study).map((key) => [key[0], winners(result(...key.split("-")))]);
     assert(wins.every(([, w]) => w.volume === "grid"));
     assert(html.includes("lower whole-volume error in all 36 measured cases"));
     const near = shapes.filter((_, id) =>

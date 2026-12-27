@@ -17,8 +17,8 @@ class Coarse {
     explicit Coarse(const Distance& source) {
         for (int i = 0; i < side * side * side; ++i) {
             const auto at = [](int k) { return (k + .5) * 2 / side - 1; };
-            values.push_back(std::abs(
-                source({at(i % side), at(i / side % side), at(i / side / side)})));
+            values.push_back(
+                std::abs(source({at(i % side), at(i / side % side), at(i / side / side)})));
         }
     }
 
