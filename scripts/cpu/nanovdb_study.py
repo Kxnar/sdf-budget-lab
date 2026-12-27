@@ -40,6 +40,7 @@ from cpu_bench import SHAPES
 
 CAPS = (8, 16, 32, 64, 384, 512, 768, 1024)
 METHODS = ("packed_f32", "packed_q8", "nano_float", "nano_fp8")
+SPARSE = ("sparse_f32", "sparse_q8")
 SETS = ("volume", "near", "band")
 MENU = tuple(range(16, 257, 4))
 
@@ -67,12 +68,14 @@ def select(sizes, cap):
     return result
 
 
-def collect(exe, folder, lock, cpu):
+def collect(exe, folder, lock, cpu, study):
     import fcntl
 
     os.sched_setaffinity(0, {cpu})
     folder.mkdir(parents=True, exist_ok=True)
     config = {"worker": sha(exe), "cpu": cpu, "plan": sha(ROOT / "docs/nanovdb-plan.md")}
+    if study != "cell":
+        config.update(study=study, sparse_plan=sha(ROOT / "docs/sparse-precision-plan.md"))
     manifest = folder / "config.json"
     if manifest.exists():
         require(json.loads(manifest.read_text()) == config, "Changed worker, CPU or protocol")
@@ -83,16 +86,48 @@ def collect(exe, folder, lock, cpu):
     for shape in SHAPES:
         path = folder / f"{shape}.csv"
         if not path.exists():
-            result = subprocess.check_output([exe, "--scan", shape])
-            path.write_bytes(result)
+            if study == "cell":
+                path.write_bytes(subprocess.check_output([exe, "--scan", shape]))
+            else:
+                # Use the original frozen menu. The worker checks actual sizes again.
+                scans = read(ROOT / "docs/nanovdb/sizes.csv")
+                write(
+                    path,
+                    [
+                        {k: r[k] for k in ("n", "float", "fp8")}
+                        for r in scans
+                        if r["shape"] == shape
+                    ],
+                )
         sizes = read(path)
         for cap in CAPS:
+            if study == "develop" and cap < 384:
+                continue
             chosen = select(sizes, cap)
             dest = folder / f"{shape}-{cap}"
             if dest.exists():
                 continue
-            args = [exe, "--cell", shape, str(cap * 1024), *(str(n) for n, _ in chosen.values())]
+            args = [
+                exe,
+                "--" + study,
+                shape,
+                str(cap * 1024),
+                *(str(n) for n, _ in chosen.values()),
+            ]
+            if study != "cell":
+                args = ["prlimit", "--as=1073741824", "--", *args]
             print("Queued", dest.name, flush=True)
+            if study == "develop":
+                # Accuracy only. The native worker skips all timed passes.
+                with tempfile.TemporaryDirectory(dir=folder) as temp:
+                    subprocess.run(
+                        [*args, temp],
+                        timeout=60,
+                        check=True,
+                        env=dict(os.environ, MALLOC_ARENA_MAX="2"),
+                    )
+                    Path(temp).rename(dest)
+                continue
             while not dest.exists():
                 if os.getloadavg()[0] >= 2.5:
                     time.sleep(5)
@@ -101,7 +136,9 @@ def collect(exe, folder, lock, cpu):
                     fcntl.flock(stream, fcntl.LOCK_EX)
                     if os.getloadavg()[0] >= 2.5:
                         continue
-                    job = subprocess.run([*args, temp], timeout=60)
+                    job = subprocess.run(
+                        [*args, temp], timeout=60, env=dict(os.environ, MALLOC_ARENA_MAX="2")
+                    )
                     if job.returncode == 75:
                         continue
                     job.check_returncode()
@@ -169,8 +206,34 @@ def verify_order(rows, methods):
             require(0 <= float(row[key]) < 2.5, "Busy timing")
 
 
-def summarize(folder, out):
-    results, scans, timings = [], [], []
+def development(folder, out):
+    rows = []
+    for shape in SHAPES:
+        for cap in CAPS:
+            if cap >= 384:
+                dest = folder / f"{shape}-{cap}"
+                for r in read(dest / "stats.csv"):
+                    if r["method"].startswith("nano"):
+                        continue
+                    points = verify_points(dest / (r["dataset"] + ".bin"), shape)
+                    values = np.fromfile(dest / (r["dataset"] + "-" + r["method"] + ".bin"))
+                    require(
+                        len(points) == len(values) == int(r["count"]),
+                        "Wrong development sample count",
+                    )
+                    err = np.abs(points[:, 3] - values)
+                    require(
+                        np.isclose(err.mean(), float(r["mae"]), rtol=1e-12, atol=1e-15),
+                        "Development MAE mismatch",
+                    )
+                    rows.append(dict(shape=shape, kib=cap, **r))
+    out.mkdir(parents=True, exist_ok=True)
+    write(out / "development.csv", rows)
+
+
+def summarize(folder, out, sparse=False):
+    results, scans, timings, builds = [], [], [], []
+    menu = METHODS + SPARSE if sparse else METHODS
     hashes = {}
     for shape in SHAPES:
         sizes = read(folder / f"{shape}.csv")
@@ -178,10 +241,20 @@ def summarize(folder, out):
         for cap in CAPS:
             dest = folder / f"{shape}-{cap}"
             chosen = select(sizes, cap)
-            methods = [m for m in METHODS if m not in chosen or chosen[m][0]]
+            methods = [m for m in menu if m not in chosen or chosen[m][0]]
+            if sparse:
+                build_rows = read(dest / "builds.csv")
+                require([r["method"] for r in build_rows] == methods, "Missing field builds")
+                for r in build_rows:
+                    require(0 < float(r["seconds"]) < 60, "Invalid build duration")
+                    for key in ("load_before", "load_after"):
+                        require(0 <= float(r[key]) < 2.5, "Busy build")
+                    if r["method"] in SPARSE:
+                        require(37449 <= int(r["candidates"]) <= 135753, "Invalid tree size")
+                    builds.append(dict(shape=shape, kib=cap, **r))
             stats = read(dest / "stats.csv")
             times = read(dest / "times.csv")
-            datasets = SETS if len(methods) > 2 else SETS[:2]
+            datasets = SETS if any(n for n, _ in chosen.values()) else SETS[:2]
             require(
                 [(r["dataset"], r["method"]) for r in stats]
                 == [(s, m) for s in datasets for m in methods],
@@ -206,7 +279,7 @@ def summarize(folder, out):
                         volume = points
                     if dataset == "band":
                         verify_band(volume, points, chosen, shape)
-                for m in METHODS:
+                for m in menu:
                     n, size = chosen.get(m, (0, 0))
                     row = dict(
                         shape=shape,
@@ -275,8 +348,28 @@ def summarize(folder, out):
                         predictions_sha256=sha(pred),
                     )
     out.mkdir(exist_ok=True, parents=True)
+    if sparse:
+        baseline = [r for r in results if r["method"] in METHODS]
+        original = read(ROOT / "docs/nanovdb/cells.csv")
+        require(len(baseline) == len(original), "Incomplete baseline")
+        for old, new in zip(original, baseline):
+            for k in (
+                "shape",
+                "kib",
+                "dataset",
+                "method",
+                "status",
+                "bytes",
+                "n",
+                "count",
+                "queries_sha256",
+                "predictions_sha256",
+            ):
+                require(str(new[k]) == old[k], f"Original {k} changed")
+        write(out / "builds.csv", builds)
+    else:
+        write(out / "sizes.csv", scans)
     write(out / "cells.csv", results)
-    write(out / "sizes.csv", scans)
     write(out / "rounds.csv", timings)
 
 
@@ -287,9 +380,14 @@ def main():
     parser.add_argument("--cpu", type=int, default=2)
     parser.add_argument("--lock", type=Path, required=True)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--study", choices=("cell", "develop", "sparse"), default="cell")
     args = parser.parse_args()
-    collect(args.exe.resolve(), args.folder, args.lock, args.cpu)
-    summarize(args.folder, args.out or args.folder / "report")
+    collect(args.exe.resolve(), args.folder, args.lock, args.cpu, args.study)
+    out = args.out or args.folder / "report"
+    if args.study == "develop":
+        development(args.folder, out)
+    else:
+        summarize(args.folder, out, args.study == "sparse")
 
 
 if __name__ == "__main__":
