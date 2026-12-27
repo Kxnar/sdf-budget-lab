@@ -4,8 +4,9 @@ The first part is about building a field. The [second](#queries) is about readin
 
 ## Building
 
-`BrickSolver` returns the same payloads as the frozen builder in the [brick study](brick.md),
-byte for byte. It prepared the two shapes timed both ways 4.6 and 8.3 times faster.
+`BrickSolver` returns the same payloads as the frozen builder in the [brick study](brick.md), byte
+for byte. Only two shapes were timed both ways. Preparing the gear became 3.8 to 4.6 times faster,
+and the thin knot about 8.3 times. The lower figure is native, the table is WebAssembly.
 
 | One thread, WebAssembly in Node | Before | After |
 | :-- | --: | --: |
@@ -35,10 +36,10 @@ and six budgets. [All rows](brick/speed.csv)
 `BrickReader` reads the [continuous bricks](brick-continuous.md) with an index kept in memory. It
 returns the values of `BrickField::query_blended` bit for bit, and the payload does not change.
 
-Near the surface, a query took 16 to 24 times as long as on an 8-bit grid. It now takes 11 to 15
-times as long. When both sides answer in batches it is 14 to 19 times, because the grid gains more
-from a batch. **The bricks are still 7 to 19 times slower to read than a grid**, going by the
-medians below.
+Near the surface, a single query took 16 to 24 times as long as on a trilinear 8-bit grid. It now
+takes 11 to 15 times as long. When both sides answer in batches it is 14 to 19 times, because the
+grid gains more from a batch. **The bricks are still 7 to 19 times slower to read than that grid**,
+going by the medians below.
 
 <!-- continuous results -->
 Times a grid's, median over shapes and range:

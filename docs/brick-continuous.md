@@ -1,21 +1,30 @@
 # Bricks without steps between leaves
 
-**Near the surface, the bricks had a lower error than every 8-bit grid tested here, in all 120
-cases.** These are twenty new shapes at six byte limits. The strongest grid was fitted to the same
-points as the bricks and read with cubic interpolation. Against it the error fell by a median of
-66%, and by only 3.5% in the closest case, the colander at 4 KiB.
+**Near the surface, the bricks had a lower error than the strongest 8-bit grid tested in 238 of 252
+cases, by a median of 61%.** The cases are all 42 shapes this project has for the method, at six
+limits from 4 to 128 KiB. The grid has the same limit, is fitted to the same points as the bricks
+and is read with cubic interpolation. In the worst case, the orbits at 4 KiB, the bricks had twice
+its error.
 
-Loose pieces and bad meshes say less, because they depend on how the grid is read. The bricks left
-23 loose pieces and 17 bad meshes. The four fitted grids left 47 to 235 and 12 to 34. The two cubic
-ones had fewer bad meshes than the bricks.
+The bricks won all 120 cases on the twenty shapes of the final test, 94 of 96 on the sixteen of
+version one's test, and only 24 of 36 on the six development shapes. All 14 losses are at 32 KiB or
+less, and most are on shapes that fill much of the box. [When to use which](#when-to-use-which)
+
+The rest of this summary is about the twenty shapes of the final test. Against the same grid the
+error fell there by a median of 66%, and by only 3.5% in the closest case, the colander at 4 KiB.
+
+Loose pieces and bad meshes say less, because they depend on how the grid is read and on where the
+mesh points fall. The bricks left 23 loose pieces and 17 bad meshes. The four fitted grids left 47
+to 235 and 12 to 34. The two cubic ones had fewer bad meshes than the bricks at this resolution, but
+not at a [coarser or a finer one](#after-the-final-test).
 
 The grid chosen in the [plan](brick-continuous-plan.md) was the fitted one with trilinear reading.
 Against that one all four targets were met. The other three [came later](#after-the-final-test), at
 a reviewer's request.
 
 Compared with [version one](brick.md) near error rose by a median of 3%, loose pieces fell from 62
-to 23 and bad meshes from 52 to 17. The format is the same and no payload is larger. The blended
-reading takes longer.
+to 23 and bad meshes from 52 to 17. That comes from the blended reading alone. The format is the
+same and no payload is larger, but a query takes longer.
 
 ![Gear, cube and orbits at 32 KiB](brick-continuous/development-32KiB.png)
 
@@ -23,12 +32,14 @@ These three are development shapes, shown because version one looked torn on the
 
 ## What it loses
 
-- **Query time.** A query near the surface took 3.5 to 3.9 times as long as in version one, and 16
-  to 23 times as long as on a trilinear grid. For uniform points it was 2.5 and 10 to 11 times. The
-  [cubic grid](#after-the-final-test) is slower too, which narrows the gap to 4.5 to 6.6 times.
+- **Query time.** A single query near the surface took 3.5 to 3.9 times as long as in version one,
+  and 16 to 23 times as long as on a trilinear grid. For uniform points it was 2.5 and 10 to 11
+  times. The [cubic grid](#after-the-final-test) is slower too, which narrows the gap to 4.5 to 6.6
+  times.
 - **Meshes at 64 and 128 KiB.** The fitted grid failed 1 of 40 there and the continuous bricks 11.
-  From 4 to 32 KiB it was the other way round, 33 of 80 against 6. The refitted cubic grid failed
-  none and 15.
+  From 4 to 32 KiB it was the other way round, 33 of 80 against 6. The small limits give the same
+  picture at other mesh resolutions, but the large ones do not. At 64 and 128 KiB the bricks failed
+  1 against 1 on a 97³ grid and 0 against 2 on a 161³ grid. So neither is shown to be better there.
 - **Volume error.** The fitted grid was better in 45 of 120 cases, and on the mean at 4 and 8 KiB.
 - **Missed rays.** 753, up from 681 in version one. The fitted grid missed 4,378. False rays
   fell from 1,162 to 858. The plain grid had only 42.
@@ -37,9 +48,21 @@ These three are development shapes, shown because version one looked torn on the
 - **Looks.** Steps are gone, but sharp edges are still uneven. On the gear at 32 KiB the fitted grid
   has the smoother surface and the clean mesh, at 2.2 times the near-surface error.
 
-So use a trilinear grid when queries must be fast, and a refitted cubic one when there is room for
-64 KiB and a clean mesh matters most. Use the continuous bricks at small limits, for thin or
-perforated parts, and when near-surface error matters most.
+- **Small limits on shapes that fill the box.** The refitted cubic grid had the lower near error in
+  12 of 36 development cases and 2 of 96 from version one's test. [Why](#why-the-grid-sometimes-wins)
+
+### When to use which
+
+- **Bricks** had the lower near error for most of the 42 shapes at every limit tested: 35 at 4 KiB,
+  38 at 8, 40 at 16, 41 at 32, and all of them from 64 KiB. Use them when that error matters most
+  and for thin or perforated parts.
+- **The refitted cubic grid** is worth trying at 4 and 8 KiB when the shape fills much of the box.
+  On the six development shapes it won 5 and 4 times there. At 16 KiB the bricks won 4 of the 6.
+  It is also 4.5 to 6.6 times as fast to read near the surface.
+- **A trilinear grid** is the choice when queries must be as fast as possible.
+
+At 4 to 32 KiB, build both if you can and compare them on the points they were fitted to. Nothing
+below 4 KiB was tested.
 
 ## What was wrong and what changed
 
@@ -60,9 +83,10 @@ same bytes in all 132 development cases, given the same fitting points. The poin
 come from the library's normal distribution and shuffle, so they do differ. In cells without
 fitting points the tie now goes to the plane.
 
-So the two versions do not always store the same bytes. In the final test 61 of 120 payloads
-differ. A [later table](#after-the-final-test) separates the two changes. Read with blending, both
-kinds of payload gave 23 loose pieces and 17 bad meshes, so the ties did not cause the drop.
+So the two versions do not always store the same bytes. In the final test 61 of 120 payloads differ.
+The ties are not what improved the meshes. Reading version one's own payloads with blending gave the
+same loose pieces, the same bad meshes and the same points inside thin parts [in every
+case](#after-the-final-test). The improvement comes from the continuous reading.
 
 ## What is left
 
@@ -71,7 +95,7 @@ shapes, and parts come apart. That is 19 of them, 15 on the twin helix, which al
 8 KiB. The other three are single mesh points at a sample point of a leaf, where the fit
 overshoots a sharp edge by 0.002 to 0.015. Blending between leaves does not address that. It is
 a likely reason for the bad meshes at 64 and 128 KiB too. Most of those are one tunnel off, but
-the tunnels were not traced.
+the tunnels were not traced. On a 161³ grid none of the eleven were left.
 
 The three new shapes it does worst on, by the rule in the plan, at 4 and at 32 KiB:
 
@@ -357,6 +381,16 @@ Ordered ties changed the payload in 61 of 120 cases, but not its size. Each kind
 | Ordered ties, read as version one | 0.00129 | 0.00148 | 99.56% | 61 | 52/120 | 681 | 1,162 |
 | Ordered ties, blended | 0.00130 | 0.00151 | 99.63% | 23 | 17/120 | 753 | 858 |
 
+The mesh checks on grids of 97³ / 129³ / 161³ points. The tables above use 129³.
+
+| Method | Loose pieces | Bad meshes | Bad at 4 to 32 KiB | Bad at 64 and 128 KiB |
+| :-- | --: | --: | --: | --: |
+| Continuous bricks | 16 / 23 / 17 | 8 / 17 / 8 | 7 / 6 / 8 | 1 / 11 / 0 |
+| Trilinear, fitted (the plan's opponent) | 242 / 235 / 235 | 36 / 34 / 36 | 35 / 33 / 34 | 1 / 1 / 2 |
+| Trilinear, refitted to the bricks' points | 128 / 121 / 112 | 29 / 31 / 32 | 28 / 30 / 30 | 1 / 1 / 2 |
+| Cubic, same samples as the fitted grid | 49 / 47 / 47 | 16 / 12 / 14 | 14 / 12 / 14 | 2 / 0 / 0 |
+| Cubic, refitted to the bricks' points | 90 / 86 / 81 | 15 / 15 / 15 | 15 / 15 / 14 | 0 / 0 / 1 |
+
 Query time, one point at a time, median over shapes and range:
 
 | Points | KiB | Cubic / trilinear grid | Bricks / cubic grid | Bricks with the index / cubic grid |
@@ -380,7 +414,13 @@ volume the plan's grid stays the strongest.
 
 **Meshes.** Reading the plan's own samples with a cubic takes its loose pieces from 235 to 47 and
 its bad meshes from 34 to 12, with a higher near error and 4,656 false rays. So these counts do not
-rank the methods on their own. All loose pieces of the cubic grids are at 4 to 16 KiB.
+rank the methods on their own. Two shapes, the twin helix and the burr, account for 85 of the 86
+loose pieces of the refitted cubic grid, all 47 of the other cubic one, and 19 of the bricks' 23.
+
+**Mesh resolution.** Over all limits the bricks beat the plan's grid on loose pieces and on bad
+meshes at all three resolutions. At 64 and 128 KiB the order changes with the resolution. Against
+the cubic grids the bricks have fewer loose pieces at all three. They have more bad meshes at 129³
+and fewer at 97³ and 161³.
 
 **Speed.** The cubic grid costs 3.5 to 4.0 times as much to read as the trilinear one. Near the
 surface the bricks take 4.5 to 6.6 times as long as the cubic grid, or 3.2 to 4.5 times with the
@@ -394,15 +434,91 @@ less. The reviewer's separate program gave the same counts in all 240 cubic case
 
 [Follow-up cells](brick-continuous/follow-up/cells.csv) ·
 [Which payloads are the same](brick-continuous/follow-up/same-payload.csv) ·
+[Mesh resolutions](brick-continuous/follow-up/resolution.csv) ·
 [Timing pairs](brick-continuous/follow-up/timing.csv)
+
+## All shapes
+
+**Rule, fixed on 27 December 2026, 23:19 UTC, before the run.** The refitted cubic grid will be compared with the
+bricks on every shape this project has for the method: the 6 development shapes, the 16 from
+version one's test and the 20 final ones. At six limits that is 252 cases. The settings stay as they
+are and the solver does not change. The general claim, here and wherever the project makes it, will
+be the one over all 252 cases, whatever it is: wins, median change and the worst case. The result of
+each group stands beside it. The planned test on the twenty shapes keeps its own section.
+
+What was known by then: the results on the twenty final shapes above, and that the cubic grid has
+the lower near error in 12 of the 36 development cases. On the 16 shapes the two had not been
+compared. The refit had been run on 8 of them at three limits, to check its settings, and only
+averages over grids were looked at. The bricks' own errors on the 16 were published in the plan.
+
+The run came after the rule and changed nothing else. "Lower" counts cases where the bricks have the
+lower mean near-surface error. The last column of the first table is a median over shapes.
+
+<!-- all shapes -->
+| Shapes | Bricks lower | Median | Worst case | Cube within 0.08 of the surface |
+| :-- | --: | --: | --: | --: |
+| Development (6) | 24 of 36 | -23% | +103.2%, Orbits at 4 KiB | 12.8% |
+| Version one's test (16) | 94 of 96 | -67% | +34.5%, tyre at 4 KiB | 5.8% |
+| Final test (20) | 120 of 120 | -66% | -3.5%, colander at 4 KiB | 5.5% |
+| **All** (42) | 238 of 252 | -61% | +103.2%, Orbits at 4 KiB | 5.7% |
+
+| KiB | Development | Version one's test | Final test | **All** | Median of all | Lost |
+| --: | --: | --: | --: | --: | --: | :-- |
+| 4 | 1 of 6 | 14 of 16 | 20 of 20 | 35 of 42 | -23% | Gear +2%, Orbits +103%, Cube +52%, Spring +14%, Ring +23%, frame +8%, tyre +35% |
+| 8 | 2 of 6 | 16 of 16 | 20 of 20 | 38 of 42 | -43% | Knot +2%, Orbits +20%, Cube +9%, Spring +44% |
+| 16 | 4 of 6 | 16 of 16 | 20 of 20 | 40 of 42 | -60% | Orbits +53%, Spring +33% |
+| 32 | 5 of 6 | 16 of 16 | 20 of 20 | 41 of 42 | -71% | Spring +15% |
+| 64 | 6 of 6 | 16 of 16 | 20 of 20 | 42 of 42 | -80% | none |
+| 128 | 6 of 6 | 16 of 16 | 20 of 20 | 42 of 42 | -85% | none |
+
+This grid had the lowest near error of the four in 207 of 252 cases. Against the best of the four in each case the bricks are lower in 238.
+<!-- end results -->
+
+The development shapes are the hard ones for the bricks. They were chosen by hand early on. Most
+are bigger than the others, and all are centred and lined up with the axes.
+
+### Why the grid sometimes wins
+
+**Mostly because the shape fills much of the box.** This was checked by drawing the six development
+shapes again, smaller and turned three ways each, with everything else unchanged. It was
+planned after the losses were known, so it explains them and is not a test of the bricks.
+
+<!-- moved shapes -->
+| Size | Placed | Cube within 0.08 | Bricks' error | Grid's error | Bricks lower at 4 KiB | 8 KiB | 16 KiB | 32 KiB | Lost |
+| --: | :-- | --: | --: | --: | --: | --: | --: | --: | :-- |
+| 100% | as drawn | 12.9% | 0.00344 | 0.00327 | 1 of 6 | 2 of 6 | 4 of 6 | 5 of 6 | Knot 1, Gear 1, Orbits 3, Cube 2, Spring 4, Ring 1 |
+| 90% | as drawn | 10.3% | 0.00320 | 0.00361 | 4 of 6 | 4 of 6 | 4 of 6 | 6 of 6 | Orbits 3, Spring 2, Ring 1 |
+| 90% | turned | 10.4% | 0.00282 | 0.00373 | 13 of 18 | 12 of 18 | 15 of 18 | 18 of 18 | Orbits 6, Spring 8 |
+| 60% | as drawn | 4.5% | 0.00232 | 0.00461 | 5 of 6 | 6 of 6 | 6 of 6 | 6 of 6 | Orbits 1 |
+| 60% | turned | 4.5% | 0.00213 | 0.00473 | 18 of 18 | 18 of 18 | 18 of 18 | 18 of 18 | none |
+<!-- end results -->
+
+- **Size is the main cause.** At 60% of their size the bricks lose 1 of 24 cases as drawn and none of
+  72 turned. Bricks save bytes where nothing happens, and a small shape leaves more such space. The
+  grid spreads its samples evenly, so its spacing gets coarse against a small shape. The bricks' error
+  falls and the grid's rises.
+- **It does not settle a case on its own.** The colander, the lattice and the bubble fill the cube
+  about as much as the gear and the orbits, and the bricks won all their cases. The colander is
+  the closest win of the final test.
+- **Lining up with the axes matters for rings.** The ring's loss at 4 KiB goes away when it is
+  turned. So does the one of the orbits at 16 KiB. The spring loses either way.
+- **The limit matters.** 7 of the 14 losses are at 4 KiB, 4 at 8, 2 at 16 and 1 at 32.
+- **Not explained.** The tyre and the frame lose at 4 KiB although both are turned and have only 7.4%
+  and 4.2% of the cube near the surface. A smooth shape should suit the cubic reading, but that was
+  not tested on its own.
+
+[Rows for the other 22 shapes](brick-continuous/follow-up/development/cells.csv) ·
+[Moved shapes](brick-continuous/follow-up/development/moved.csv) ·
+[Share of the cube near each surface](brick-continuous/follow-up/development/close.csv)
 
 ## Limits
 
-- The families were picked by hand and drawn once each. This describes these twenty shapes. The six
+- The families were picked by hand and drawn once each. This describes these shapes. The six
   limits of one shape are not independent.
 - The lattice is close in kind to the development cube, and the spur gear to the development gear.
 - All twenty exact shapes had the expected topology on the mesh grid.
-- The mesh check uses one 129³ grid. It does not certify a surface, and smaller defects can hide.
+- The final test's mesh check uses one 129³ grid, and its counts change with the grid. It does not
+  certify a surface, and smaller defects can hide.
 - The jump at leaf faces is zero by construction. The step over 0.004 is the fairer measure. Its
   median fell from 0.00095 to 0.00015.
 - A quarter-cell fade is steep. The field is continuous, but its slope is not.
@@ -426,6 +542,12 @@ cmp "$WORK/final/cells.csv" docs/brick-continuous/cells.csv
 sdf_brick_speed check-ordered docs/brick-continuous/payloads.csv
 sdf_brick_continuity follow-up "$WORK/follow-up"
 cmp "$WORK/follow-up/cells.csv" docs/brick-continuous/follow-up/cells.csv
+sdf_brick_continuity resolution "$WORK/follow-up"
+cmp "$WORK/follow-up/resolution.csv" docs/brick-continuous/follow-up/resolution.csv
+sdf_brick_continuity follow-up-dev "$WORK/development"
+cmp "$WORK/development/cells.csv" docs/brick-continuous/follow-up/development/cells.csv
+sdf_brick_continuity moved "$WORK/development"
+cmp "$WORK/development/moved.csv" docs/brick-continuous/follow-up/development/moved.csv
 python scripts/brick/continuity_report.py --check
 ```
 

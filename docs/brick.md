@@ -30,6 +30,9 @@ kept 72.8% of the points inside thin parts.
 So use a fitted q8 grid when query time comes first, or when a thick shape needs a clean mesh
 more than the lowest error. Use bricks when thin parts have to survive a small budget.
 
+A [later comparison](brick-continuous.md#all-shapes) with a cubic grid, over more shapes, is closer
+at 4 to 16 KiB.
+
 ## What changed
 
 The old leaf paid 20.57 bytes for one interpolation cell. A grid pays about 1.1, because
