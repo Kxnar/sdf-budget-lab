@@ -183,7 +183,8 @@ void full_fields() {
             PackedField original(tree, a);
             std::size_t calls = 0;
             PackedField direct(oracle, depth, e, calls);
-            check(direct.bytes() == original.bytes(), "Full builder byte mismatch");
+            check(direct.bytes() == a.bytes && original.bytes() == a.bytes,
+                  "Full builder byte mismatch");
             check(
                 std::equal(direct.data(), direct.data() + direct.payload_bytes(), original.data()),
                 "Full builder differs from candidate packing");
@@ -514,6 +515,41 @@ std::vector<Vec3> boundary_points(const Box& box, unsigned cells) {
     return points;
 }
 
+void packed_prefix_boundaries() {
+    const Distance truth = [](Vec3 p) { return norm(p) - 0.5; };
+    const PrecisionTree tree(truth, {{{0, 0, 0}, -0.5}}, 2);
+    const auto first = tree.spatial.nodes.front().field.first_child;
+    const auto points = boundary_points(Box{}, 4);
+    // A single unsplit octant anywhere must disable the two-level shortcut.
+    // The final iteration splits all eight and exercises the shortcut itself.
+    for (unsigned leaf = 0; leaf <= 8; ++leaf) {
+        PrecisionAllocation a;
+        a.choice.assign(tree.nodes.size(), Encoding::q8);
+        a.choice[0] = Encoding::branch;
+        for (unsigned oct = 0; oct < 8; ++oct) {
+            if (oct != leaf) {
+                a.choice[first + oct] = Encoding::branch;
+            }
+        }
+        a.branches = leaf == 8 ? 9 : 8;
+        a.bytes = sizeof(PackedField) + 4 * a.branches + 20 * (1 + 7 * a.branches);
+        const PackedField field(tree, a);
+        check(field.bytes() == a.bytes && field.payload_bytes() == a.bytes - sizeof(PackedField),
+              "Prefix changed retained size");
+        for (const auto& point : points) {
+            check(same_bits(field.query(point), scalar_query_ref(tree, a, point)),
+                  "Prefix split-plane query");
+        }
+        for (unsigned oct = 0; oct < 8; ++oct) {
+            const auto p = Box{}.child(oct).point({0.5, 0.5, 0.5});
+            check(same_bits(field.query(p), scalar_query_ref(tree, a, p)), "Prefix octant query");
+        }
+        rejects([&] { field.query({std::nextafter(1., 2.), 0, 0}); });
+        rejects([&] { field.query({0, -std::numeric_limits<double>::infinity(), 0}); });
+        rejects([&] { field.query({0, 0, std::numeric_limits<double>::quiet_NaN()}); });
+    }
+}
+
 void packed_kernels_and_batches() {
     auto oracle = analytic_oracle("torus", 0.04);
     const Distance truth = [&](Vec3 p) { return oracle->distance(p); };
@@ -647,6 +683,7 @@ int main() {
         selective_refinement();
         topology();
         packed_query_exactness_and_edge_cases();
+        packed_prefix_boundaries();
         packed_kernels_and_batches();
         deduplicated_precision_tree();
         std::cout << checks << " precision/surface checks passed\n";
