@@ -273,6 +273,8 @@ Nanoseconds per scalar query, median over shapes. The ratio is the median over s
 - Building is slow. Candidates took 7 to 62 seconds per shape with four shapes building at
   once, against under one second for the Gauss tree. Solving all six budgets took another
   three to seven.
+- `BrickTree` leaves exact ties to the library's sort, so a different C++ library can give
+  different bytes with the same loss.
 - Timing used scalar queries on a shared laptop. The bricks have no batch or SIMD path.
   Payload sizes leave out the in-memory object for every method.
 - One draw per family supports a description of these sixteen shapes, not a claim about all

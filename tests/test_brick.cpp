@@ -289,6 +289,7 @@ void round_trip() {
     }
     for (const auto& s : points) {
         check(copy.query(s.point) == field.query(s.point), "Query round trip");
+        check(copy.query_blended(s.point) == field.query_blended(s.point), "Blend round trip");
     }
     double volume = 0;
     for (const auto& [box, kind] : field.leaves()) {
@@ -306,6 +307,125 @@ void round_trip() {
         }
         check(caught, "Outside query");
     }
+}
+
+// One leaf's function continued past its faces, from queries inside it alone. In
+// the outermost cell it is trilinear, so two inner points per axis determine it.
+double extended(const BrickField& field, const Box& box, unsigned cells, Vec3 p) {
+    std::array<std::array<double, 2>, 3> at, weight;
+    for (int k = 0; k < 3; ++k) {
+        const double h = (box.hi[k] - box.lo[k]) / cells, x = (p[k] - box.lo[k]) / h;
+        const double cell = std::clamp(std::floor(x), 0., cells - 1.), t = x - cell;
+        at[k] = {box.lo[k] + (cell + .25) * h, box.lo[k] + (cell + .75) * h};
+        weight[k] = {(.75 - t) * 2, (t - .25) * 2};
+    }
+    double sum = 0;
+    for (int c = 0; c < 8; ++c) {
+        const int x = c & 1, y = c >> 1 & 1, z = c >> 2;
+        sum += weight[0][x] * weight[1][y] * weight[2][z] *
+               field.query({at[0][x], at[1][y], at[2][z]});
+    }
+    return sum;
+}
+
+// The definition, over every leaf in the payload.
+double blended(const BrickField& field, Vec3 p) {
+    double sum = 0, total = 0;
+    for (const auto& [box, kind] : field.leaves()) {
+        const unsigned cells = std::max(1u, kind.cells);
+        double weight = 1;
+        for (int k = 0; k < 3; ++k) {
+            const double h = (box.hi[k] - box.lo[k]) / cells;
+            const double inside = std::min(p[k] - box.lo[k], box.hi[k] - p[k]) / h;
+            weight *= std::clamp(.5 + 2 * inside, 0., 1.);
+        }
+        if (weight > 0) {
+            sum += weight * extended(field, box, cells, p);
+            total += weight;
+        }
+    }
+    return sum / total;
+}
+
+void blending() {
+    const auto edge = [](Vec3 p) { return std::max({p.x - .31, .8 * p.y - .2, -p.x - p.z - .4}); };
+    const Box wide{{-1, -2, 0}, {3, 2, 4}};
+    std::mt19937_64 rng(21);
+    for (const Box box : {Box{}, wide}) {
+        const BrickTree tree(edge, draw(edge, 3000, 20, box), small(), box);
+        for (std::size_t cap : {40u, 700u, 4000u}) {
+            const BrickField field(edge, tree, brick_allocate(tree, cap));
+            const auto leaves = field.leaves();
+            for (const auto& s : draw(edge, 500, 22, box)) {
+                check(std::abs(field.query_blended(s.point) - blended(field, s.point)) < 1e-11,
+                      "Blend follows its definition");
+            }
+            double before = 0, after = 0;
+            for (int i = 0; i < 4000; ++i) {
+                const auto& leaf = leaves[rng() % leaves.size()].first;
+                Vec3 a = leaf.point({unit(rng), unit(rng), unit(rng)});
+                // On faces, and on edges and corners where more leaves meet.
+                for (unsigned k = 0, on = 1 + unsigned(rng() % 7); k < 3; ++k) {
+                    if (on >> k & 1) {
+                        a[int(k)] = rng() % 2 ? leaf.lo[int(k)] : leaf.hi[int(k)];
+                    }
+                }
+                Vec3 b = a;
+                for (int k = 0; k < 3; ++k) {
+                    a[k] = std::max(box.lo[k], a[k] - 1e-10);
+                    b[k] = std::min(box.hi[k], b[k] + 1e-10);
+                }
+                before = std::max(before, std::abs(field.query(a) - field.query(b)));
+                after = std::max(after, std::abs(field.query_blended(a) - field.query_blended(b)));
+            }
+            check(after < 1e-7, "Blended field is continuous");
+            check(before > 1e-3 || leaves.size() == 1, "Fixture has jumps to remove");
+        }
+        const BrickField single(edge, tree, brick_allocate(tree, 30));
+        check(single.leaves().size() == 1, "Fixture is one leaf");
+        for (const auto& s : draw(edge, 200, 23, box)) {
+            check(std::abs(single.query_blended(s.point) - single.query(s.point)) < 1e-14,
+                  "Lone leaf is unchanged");
+        }
+    }
+    // As deep as a payload may go, at the corner where every level is in reach.
+    std::vector<unsigned char> chain{0};
+    for (unsigned depth = 1; depth <= 32; ++depth) {
+        const auto offset = std::uint32_t(chain.size() + 12);
+        chain.insert(chain.end(), {1, 1, 1, 1, 1, 1, 1, static_cast<unsigned char>(depth == 32)});
+        for (int c = 0; c < 4; ++c) {
+            chain.push_back(static_cast<unsigned char>(offset >> (8 * c)));
+        }
+        chain.insert(chain.end(), 35, 0);
+    }
+    chain.insert(chain.end(), 5, 0);
+    const BrickField deep(chain);
+    check(deep.query_blended({1, 1, 1}) == 0 && deep.query_blended({0, 0, 0}) == 0, "Deep payload");
+    for (Vec3 p : {Vec3{1.1, 0, 0}, Vec3{0, std::nan(""), 0}}) {
+        bool caught = false;
+        try {
+            deep.query_blended(p);
+        } catch (const std::out_of_range&) {
+            caught = true;
+        }
+        check(caught, "Outside blended query");
+    }
+}
+
+void ordered_ties() {
+    // So few points that most cells hold none, where every layout ties at zero.
+    auto options = small();
+    const auto fit = draw(ball, 40, 24);
+    options.ordered_ties = true;
+    std::size_t empty = 0;
+    for (const auto& node : BrickTree(ball, fit, options).nodes) {
+        if (node.leaves.size() == 1 && node.leaves[0].loss == 0) {
+            const auto kind = brick_kind(node.leaves[0].kind);
+            check(brick_size(node.leaves[0].kind) == 5 && kind.cells == 0, "Tie goes to the plane");
+            ++empty;
+        }
+    }
+    check(empty > 10, "Fixture has cells without points");
 }
 
 void hostile() {
@@ -361,6 +481,7 @@ void hostile() {
             ++accepted;
             for (const auto& s : probes) {
                 check(std::isfinite(field.query(s.point)), "Finite hostile decode");
+                check(std::isfinite(field.query_blended(s.point)), "Finite hostile blend");
             }
         } catch (const std::invalid_argument&) {
             ++checks;
@@ -392,6 +513,8 @@ int main() {
         exhaustive();
         allocation();
         round_trip();
+        blending();
+        ordered_ties();
         hostile();
         settings();
         std::cout << checks << " brick checks passed\n";

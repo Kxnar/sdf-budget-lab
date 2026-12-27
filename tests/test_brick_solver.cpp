@@ -85,6 +85,8 @@ void same_payloads() {
                 options.parents_per_level = parents;
                 options.max_resolution = resolution;
                 compare(f, count, options, seed % 2 ? Box{} : wide, seed);
+                options.ordered_ties = true;
+                compare(f, count, options, seed % 2 ? Box{} : wide, seed);
                 ++seed;
             }
         }

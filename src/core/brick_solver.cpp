@@ -1,6 +1,7 @@
 #include "sdf/brick_solver.hpp"
 #include "brick_codec.hpp"
 #include <map>
+#include <tuple>
 
 namespace sdf {
 using namespace detail;
@@ -506,12 +507,13 @@ struct BrickSolver::Impl {
     }
 
     // Without fitting points every layout has zero loss. BrickTree then keeps
-    // whichever five-byte layout its sort leaves first, which is the plane in
-    // lists of up to sixteen layouts and the two-bit single cell in longer ones.
+    // whichever five-byte layout its sort leaves first: the plane if ties are
+    // ordered. Otherwise that is the plane in lists of up to sixteen layouts and
+    // the two-bit single cell in longer ones.
     unsigned char empty_kind(const Node& node) const {
         const auto count = 1 + sides[node.depth].size() * bit_choices;
-        return count > 16 ? static_cast<unsigned char>(first_brick)
-                          : static_cast<unsigned char>(plane_kind);
+        return count > 16 && !options.ordered_ties ? static_cast<unsigned char>(first_brick)
+                                                   : static_cast<unsigned char>(plane_kind);
     }
 
     // Smallest loss + price * bytes over the prunings of v. The loss is never
@@ -635,9 +637,13 @@ struct BrickSolver::Impl {
     std::vector<Table> tables;
     std::vector<State> merged;
 
-    static void undominated(std::vector<State>& states) {
-        std::sort(states.begin(), states.end(), [](const State& a, const State& b) {
-            return a.bytes < b.bytes || (a.bytes == b.bytes && a.loss < b.loss);
+    void undominated(std::vector<State>& states) const {
+        const bool ordered = options.ordered_ties;
+        std::sort(states.begin(), states.end(), [=](const State& a, const State& b) {
+            if (a.bytes != b.bytes || a.loss != b.loss || !ordered) {
+                return a.bytes < b.bytes || (a.bytes == b.bytes && a.loss < b.loss);
+            }
+            return std::tie(a.kind, a.previous, a.child) < std::tie(b.kind, b.previous, b.child);
         });
         double best = infinity;
         std::size_t kept = 0;

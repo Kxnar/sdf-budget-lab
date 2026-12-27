@@ -1,5 +1,6 @@
 #include "brick_codec.hpp"
 #include <map>
+#include <tuple>
 
 namespace sdf {
 using namespace detail;
@@ -29,10 +30,10 @@ double fitting_loss(const Encoded& encoded, unsigned char kind, double domain, d
 }
 
 // Remove any layout that another one matches in loss without costing more.
-void keep_undominated(std::vector<BrickCandidate>& leaves) {
-    std::sort(leaves.begin(), leaves.end(), [](const BrickCandidate& a, const BrickCandidate& b) {
-        return std::make_pair(brick_size(a.kind), a.loss) <
-               std::make_pair(brick_size(b.kind), b.loss);
+void keep_undominated(std::vector<BrickCandidate>& leaves, bool ordered) {
+    std::sort(leaves.begin(), leaves.end(), [=](const BrickCandidate& a, const BrickCandidate& b) {
+        return std::make_tuple(brick_size(a.kind), a.loss, ordered ? a.kind : 0) <
+               std::make_tuple(brick_size(b.kind), b.loss, ordered ? b.kind : 0);
     });
     double best = std::numeric_limits<double>::infinity();
     leaves.erase(std::remove_if(leaves.begin(), leaves.end(),
@@ -79,7 +80,7 @@ std::size_t brick_size(unsigned char kind) {
 }
 
 BrickTree::BrickTree(const Distance& oracle, const Samples& fit, BrickOptions options, Box box)
-    : domain(box), sample_count(fit.size()) {
+    : domain(box), sample_count(fit.size()), ordered_ties(options.ordered_ties) {
     check_brick_input(fit, options, domain);
     const double scale = domain.scale();
     // Cells at the full depths share lattices, so sample each lattice once.
@@ -144,7 +145,7 @@ BrickTree::BrickTree(const Distance& oracle, const Samples& fit, BrickOptions op
                 cell.score = node.leaves.back().loss;
             }
         }
-        keep_undominated(node.leaves);
+        keep_undominated(node.leaves, options.ordered_ties);
         if (node.leaves.empty()) {
             throw std::invalid_argument("Brick values exceed the header range");
         }
@@ -253,9 +254,12 @@ struct State {
     std::array<std::uint32_t, 8> children{};
 };
 
-void prune(std::vector<State>& states) {
-    std::sort(states.begin(), states.end(), [](const State& a, const State& b) {
-        return a.bytes < b.bytes || (a.bytes == b.bytes && a.loss < b.loss);
+void prune(std::vector<State>& states, bool ordered) {
+    std::sort(states.begin(), states.end(), [=](const State& a, const State& b) {
+        if (a.bytes != b.bytes || a.loss != b.loss || !ordered) {
+            return a.bytes < b.bytes || (a.bytes == b.bytes && a.loss < b.loss);
+        }
+        return std::tie(a.kind, a.children) < std::tie(b.kind, b.children);
     });
     double best = std::numeric_limits<double>::infinity();
     std::size_t kept = 0;
@@ -315,7 +319,7 @@ std::vector<std::vector<State>> capped_tables(const BrickTree& tree, const Relax
                         }
                     }
                 }
-                prune(merged);
+                prune(merged, tree.ordered_ties);
                 table = std::move(merged);
             }
         }
@@ -325,7 +329,7 @@ std::vector<std::vector<State>> capped_tables(const BrickTree& tree, const Relax
                 table.push_back({bytes, leaf.loss, leaf.kind, {}});
             }
         }
-        prune(table);
+        prune(table, tree.ordered_ties);
     }
     return tables;
 }
@@ -493,7 +497,7 @@ BrickField::BrickField(std::vector<unsigned char> payload, Box domain)
             reject(used % 8 && data_[at + layout.bytes - 1] >> (used % 8));
             continue;
         }
-        reject(depth >= 32 || read32(&data_[at + 8]) != end);
+        reject(depth >= max_payload_depth || read32(&data_[at + 8]) != end);
         for (unsigned c = 0; c < 8; ++c) {
             const auto child = data_[at + c];
             reject(child >= kind_count || brick_size(child) > data_.size() - end);
@@ -504,26 +508,9 @@ BrickField::BrickField(std::vector<unsigned char> payload, Box domain)
     reject(end != data_.size());
 }
 
-double BrickField::query(Vec3 p) const {
-    if (!domain_.contains(p)) {
-        throw std::out_of_range("Query outside brick domain");
-    }
-    const auto& table = layouts();
-    Vec3 u = local(domain_, p);
-    double width = scale_;
-    std::size_t at = 1;
-    unsigned char kind = data_[0];
-    while (kind == brick_branch) {
-        const unsigned child = descend(u);
-        const unsigned char* kinds = &data_[at];
-        at = read32(kinds + 8);
-        for (unsigned c = 0; c < 7; ++c) {
-            at += c < child ? table[kinds[c]].bytes : 0;
-        }
-        kind = kinds[child];
-        width *= .5;
-    }
-    const auto& layout = table[kind];
+inline double BrickField::leaf_value(std::size_t at, unsigned char kind, Vec3 u,
+                                     double width) const {
+    const auto& layout = layouts()[kind];
     const auto header = read_header(&data_[at], layout, scale_, width);
     double value = header.plane(u);
     if (layout.cells) {
@@ -548,6 +535,99 @@ double BrickField::query(Vec3 p) const {
         value += header.step * Stencil(u, layout.cells).blend(pair);
     }
     return value;
+}
+
+double BrickField::query(Vec3 p) const {
+    if (!domain_.contains(p)) {
+        throw std::out_of_range("Query outside brick domain");
+    }
+    const auto& table = layouts();
+    Vec3 u = local(domain_, p);
+    double width = scale_;
+    std::size_t at = 1;
+    unsigned char kind = data_[0];
+    while (kind == brick_branch) {
+        const unsigned child = descend(u);
+        const unsigned char* kinds = &data_[at];
+        at = read32(kinds + 8);
+        for (unsigned c = 0; c < 7; ++c) {
+            at += c < child ? table[kinds[c]].bytes : 0;
+        }
+        kind = kinds[child];
+        width *= .5;
+    }
+    return leaf_value(at, kind, u, width);
+}
+
+// How far a node reaches past its faces, in units of its own width. A leaf below
+// a branch is at most half as wide.
+constexpr std::array<double, 256> make_reach() {
+    std::array<double, 256> t{};
+    t[brick_branch] = blend_reach / 2;
+    for (unsigned kind = plane_kind; kind < kind_count; ++kind) {
+        t[kind] = blend_reach / std::max(1u, layout_table[kind].cells);
+    }
+    return t;
+}
+
+constexpr auto reach_table = make_reach();
+
+// Add every leaf in reach of the point below this node. The point is in the
+// node's own coordinates and may lie just outside it. The recursion is at most
+// as deep as the payload, which the constructor bounds.
+void BrickField::gather(Vec3 u, double width, std::size_t at, unsigned char kind, double& sum,
+                        double& total) const {
+    while (kind == brick_branch) {
+        const unsigned char* kinds = &data_[at];
+        const Vec3 v = u * 2;
+        const unsigned home =
+            unsigned(v.x >= 1) | unsigned(v.y >= 1) << 1 | unsigned(v.z >= 1) << 2;
+        // Distance to the middle plane, which is how far the point lies outside
+        // the child on the other side.
+        const Vec3 out{std::abs(v.x - 1), std::abs(v.y - 1), std::abs(v.z - 1)};
+        const unsigned near = unsigned(out.x < blend_reach) | unsigned(out.y < blend_reach) << 1 |
+                              unsigned(out.z < blend_reach) << 2;
+        std::array<std::size_t, 8> record;
+        record[0] = read32(kinds + 8);
+        for (unsigned c = 1; c < 8; ++c) {
+            record[c] = record[c - 1] + layout_table[kinds[c - 1]].bytes;
+        }
+        width *= .5;
+        for (unsigned flip = near; flip; flip = (flip - 1) & near) {
+            const unsigned c = home ^ flip;
+            const double furthest =
+                std::max({flip & 1 ? out.x : 0., flip & 2 ? out.y : 0., flip & 4 ? out.z : 0.});
+            if (furthest < reach_table[kinds[c]]) {
+                gather({v.x - (c & 1), v.y - (c >> 1 & 1), v.z - (c >> 2)}, width, record[c],
+                       kinds[c], sum, total);
+            }
+        }
+        u = {v.x - (home & 1), v.y - (home >> 1 & 1), v.z - (home >> 2)};
+        at = record[home];
+        kind = kinds[home];
+        if (std::max({-u.x, u.x - 1, -u.y, u.y - 1, -u.z, u.z - 1}) >= reach_table[kind]) {
+            return;
+        }
+    }
+    // One well inside the leaf, a half on its faces, zero at the end of its reach.
+    const double slope = .5 / reach_table[kind];
+    double weight = 1;
+    for (int k = 0; k < 3; ++k) {
+        weight *= std::clamp(.5 + std::min(u[k], 1 - u[k]) * slope, 0., 1.);
+    }
+    if (weight > 0) {
+        sum += weight * leaf_value(at, kind, u, width);
+        total += weight;
+    }
+}
+
+double BrickField::query_blended(Vec3 p) const {
+    if (!domain_.contains(p)) {
+        throw std::out_of_range("Query outside brick domain");
+    }
+    double sum = 0, total = 0;
+    gather(local(domain_, p), scale_, 1, data_[0], sum, total);
+    return sum / total;
 }
 
 std::vector<std::pair<Box, BrickKind>> BrickField::leaves() const {

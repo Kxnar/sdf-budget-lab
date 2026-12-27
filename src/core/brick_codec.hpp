@@ -18,6 +18,11 @@ constexpr std::size_t branch_bytes = 12, plane_bytes = 5;
 constexpr double offset_unit = 1. / 8192, slope_unit = 1. / 64, widest_step = 4;
 constexpr double steps_per_octave = 12;
 
+// Blended queries: how far a leaf reaches past its faces, in its own cells. The
+// deepest branch in a valid payload has max_payload_depth - 1 ancestors.
+constexpr double blend_reach = .25;
+constexpr unsigned max_payload_depth = 32;
+
 inline const std::array<double, 256>& step_table() {
     static const auto table = [] {
         std::array<double, 256> t{};
@@ -62,7 +67,8 @@ struct Header {
     }
 };
 
-// The eight samples around a point and its position between them.
+// The eight samples around a point and its position between them. Less than one
+// cell outside the brick, the outermost cell is extended.
 struct Stencil {
     std::uint32_t base{}, dy{}, dz{};
     Vec3 t;
@@ -71,7 +77,7 @@ struct Stencil {
         std::array<std::uint32_t, 3> i;
         for (int k = 0; k < 3; ++k) {
             const double v = u[k] * cells;
-            i[k] = std::min(std::uint32_t(v), cells - 1);
+            i[k] = std::min(std::uint32_t(std::int32_t(v)), cells - 1);
             t[k] = v - i[k];
         }
         base = i[0] + dy * i[1] + dz * i[2];
