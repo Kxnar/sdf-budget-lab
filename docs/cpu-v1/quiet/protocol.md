@@ -29,3 +29,13 @@ not select or drop runs based on timings.
   matrix fixed. Recompute both medians in each replicate. These intervals
   describe within-run variation only. Longer-term drift, different processors
   and new shapes are outside their scope.
+
+## Additional start check
+
+The continuous serial and batch sessions passed their start gates, but load
+crossed 1.0 before the last compiler invocations. Retain both sessions. Before
+computing the packed summaries, fix one additional serial and batch schedule
+with exactly the same pair counts, inputs and compiler order, this time requiring
+a separate two-minute preflight and lock acquisition for each invocation.
+Use those individually gated runs for the quote. The history run already had
+an individual preflight. Keep the two schedules separate in the report.
