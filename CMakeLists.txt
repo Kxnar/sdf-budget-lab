@@ -20,6 +20,7 @@ add_library(sdf_core
   src/core/metrics.cpp
   src/core/oracle.cpp
   src/core/precision.cpp
+  src/core/sparse_precision.cpp
   src/core/query_batch.cpp
   src/core/robust.cpp
   src/core/surface.cpp

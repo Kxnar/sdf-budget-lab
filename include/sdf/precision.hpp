@@ -24,11 +24,20 @@ struct RefinementCandidate {
     double q8_loss{};
 };
 
+// Gauss fits the trilinear coefficients at eight interior points. The retained
+// values are then extrapolated vertex coefficients, not vertex samples.
+enum class LeafFit { vertices, gauss };
+
 struct PrecisionTree {
     CandidateTree spatial;
     std::vector<PrecisionNode> nodes;
     PrecisionTree(const Distance& oracle, const Samples& fit, unsigned depth, Box box = {},
                   CornerEvaluation evaluation = CornerEvaluation::legacy);
+    // Full through depth five, then at most 4096 occupied parents per level.
+    // PrecisionDP still optimizes exactly over prunings of these candidates.
+    static PrecisionTree sparse(const Distance& oracle, const Samples& fit, unsigned depth,
+                                std::size_t parents_per_level, LeafFit mode, Box box = {});
+
     // Append children of the top positive-SSE depth-five cells only. Ranking
     // uses the original fitting pool and decoded q8 residuals, never probes.
     // Call once, on a full depth-five tree, with its original fitting samples.

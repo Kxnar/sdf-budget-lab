@@ -483,3 +483,5 @@ NanoVDB truncates distances outside its band, which inflates whole-domain errors
 | Shared active band | 32/32 | 0/32 | 0/32 |
 
 [Build and run](../scripts/cpu/nanovdb_study.py) · [Run details and column definitions](nanovdb/run.json)
+
+[Follow-up with sparse depth-eight fits](sparse-precision.md)
