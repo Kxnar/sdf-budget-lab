@@ -11,6 +11,11 @@ Python experiments measure average error, tail risk and CPU query time.
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
+**Why not just use a plain 8-bit grid?** At equal byte limits from 4 to 128 KiB, small bricks of
+samples had a lower near-surface error than the strongest 8-bit grid tested in 238 of 252 cases, by
+a median of 61%. In the worst case they had twice its error, and they are slower to read.
+[When to use which](docs/brick-continuous.md#when-to-use-which)
+
 <details>
 <summary>Ring, allocation and error studies</summary>
 

@@ -6,18 +6,24 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "brick"))
 from brick_report import read
 from continuity_report import (
+    ALL_START,
     CAPS,
     END,
     EVIDENCE,
+    FOLLOW_UP,
     FOLLOW_UP_START,
     LABELS,
+    MOVED_START,
     REPORT,
     SPEED_REPORT,
     START,
+    all_shapes_lines,
     follow_up_lines,
     lines,
     load,
+    load_all,
     load_follow_up,
+    moved_lines,
     speed_lines,
     targets,
 )
@@ -72,6 +78,34 @@ class ContinuityReportTests(unittest.TestCase):
                 for name, value in cells[shape, kib, published].items():
                     if name != "method" and value == value:
                         self.assertEqual(extra[shape, kib, added][name], value)
+
+    def test_published_tables_over_all_shapes_match_the_rows(self):
+        text = REPORT.read_text(encoding="utf-8")
+        cells, groups = load_all()
+        self.assertEqual(len(groups) * len(CAPS), 252)
+        close, moved = (read(FOLLOW_UP / "development" / f"{n}.csv") for n in ("close", "moved"))
+        table = text.split(ALL_START)[1].split(END)[0]
+        self.assertEqual(table, all_shapes_lines(cells, groups, close))
+        self.assertIn("| **All** (42) | 238 of 252 | -61% | +103.2%, Orbits at 4 KiB |", table)
+        self.assertEqual(text.split(MOVED_START)[1].split(END)[0], moved_lines(cells, moved))
+        with self.assertRaisesRegex(AssertionError, "Shares do not match"):
+            all_shapes_lines(cells, groups, close[1:])
+        moved[0]["blended"] = "1"
+        with self.assertRaisesRegex(AssertionError, "Rows disagree"):
+            moved_lines(cells, moved)
+
+    def test_older_shapes_agree_with_the_development_rows(self):
+        cells, *_ = load(EVIDENCE / "development")
+        extra, _ = load_all()
+        same = read(FOLLOW_UP / "development" / "same-payload.csv")
+        self.assertEqual(len(same), 22 * len(CAPS))
+        for row in same:
+            place = row["shape"], int(row["kib"])
+            if row["same_payload"] == "1":
+                self.assertEqual(
+                    extra[*place, "brick_read_blended"]["near_mean"],
+                    cells[*place, "blended"]["near_mean"],
+                )
 
     def test_final_panel_is_complete(self):
         cells, controls, _ = load(EVIDENCE)

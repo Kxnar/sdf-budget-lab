@@ -25,6 +25,13 @@ LABELS = {
 RIVALS = tuple(LABELS)[1:]
 FOLLOW_UP = EVIDENCE / "follow-up"
 FOLLOW_UP_START = "<!-- follow-up results -->\n"
+ALL_START, MOVED_START = "<!-- all shapes -->\n", "<!-- moved shapes -->\n"
+STRONGEST = "refit_cubic_grid_q8"
+GROUPS = {
+    "development": "Development",
+    "used": "Version one's test",
+    "final": "Final test",
+}
 GRIDS = {
     "fitted_grid_q8": "Trilinear, fitted (the plan's opponent)",
     "refit_grid_q8": "Trilinear, refitted to the bricks' points",
@@ -378,6 +385,107 @@ def load_follow_up(folder=FOLLOW_UP):
     return load_cells(folder), *rows
 
 
+def load_all():
+    """Every shape of the project with the rows of both runs."""
+    cells, groups = {}, {}
+    for part in ("", "development"):
+        found, controls, _ = load(EVIDENCE / part)
+        extra = load_cells(FOLLOW_UP / part)
+        pairs = [(r["shape"], k) for r in controls for k in CAPS]
+        added = [m for m in (*GRIDS, *READINGS) if m not in LABELS]
+        require(
+            extra.keys() == {(s, k, m) for s, k in pairs for m in added},
+            "Missing or unexpected rows",
+        )
+        for row in controls:
+            require(row["shape"] not in groups, f"Shape {row['shape']} appears twice")
+            groups[row["shape"]] = row["group"] if part else "final"
+        cells |= found | extra
+    return cells, groups
+
+
+def against_strongest(cells, pairs):
+    """Wins and near-error ratios against the refitted cubic grid, as table entries."""
+    _, ratios = record(cells, pairs, STRONGEST, "near_mean", OURS)
+    worst = max(ratios)
+    shape, cap = pairs[ratios.index(worst)]
+    return [
+        f"{sum(r < 1 for r in ratios)} of {len(pairs)}",
+        f"{median(ratios) - 1:+.0%}",
+        f"{worst - 1:+.1%}, {shape} at {cap} KiB",
+    ]
+
+
+def all_shapes_lines(cells, groups, close):
+    """The claim over all shapes, by group and by limit, and every case that was lost."""
+    share = {row["shape"]: float(row["close"]) for row in close}
+    require({r["shape"]: r["group"] for r in close} == groups, "Shares do not match the shapes")
+    chosen = {label: [s for s in groups if groups[s] == g] for g, label in GROUPS.items()}
+    chosen["**All**"] = list(groups)
+    out = ["| Shapes | Bricks lower | Median | Worst case | Cube within 0.08 of the surface |"]
+    out.append("| :-- | --: | --: | --: | --: |")
+    for label, shapes in chosen.items():
+        row = against_strongest(cells, [(s, k) for s in shapes for k in CAPS])
+        near = median(share[s] for s in shapes)
+        out.append(f"| {label} ({len(shapes)}) | {' | '.join(row)} | {near:.1%} |")
+    out.append("\n| KiB | " + " | ".join(chosen) + " | Median of all | Lost |")
+    out.append("| --: |" + " --: |" * (len(chosen) + 1) + " :-- |")
+    for cap in CAPS:
+        rows = [against_strongest(cells, [(s, cap) for s in shapes]) for shapes in chosen.values()]
+        near = {s: [cells[s, cap, m]["near_mean"] for m in (OURS, STRONGEST)] for s in groups}
+        lost = [f"{s} {a / b - 1:+.0%}" for s, (a, b) in near.items() if a >= b]
+        out.append(
+            f"| {cap} | {' | '.join(row[0] for row in rows)} | {rows[-1][1]} |"
+            f" {', '.join(lost) or 'none'} |"
+        )
+    pairs = [(s, k) for s in groups for k in CAPS]
+    best = {p: min(cells[*p, grid]["near_mean"] for grid in GRIDS) for p in pairs}
+    out.append(
+        "\nThis grid had the lowest near error of the four in"
+        f" {sum(cells[*p, STRONGEST]['near_mean'] == best[p] for p in pairs)} of {len(pairs)}"
+        " cases. Against the best of the four in each case the bricks are lower in"
+        f" {sum(cells[*p, OURS]['near_mean'] < best[p] for p in pairs)}."
+    )
+    return "\n".join(out) + "\n"
+
+
+def moved_lines(cells, moved):
+    """The development shapes made smaller and turned, under both methods."""
+    poses = defaultdict(list)
+    for row in moved:
+        values = {k: float(v) for k, v in row.items() if k != "shape"}
+        if values["size"] == 1:
+            for method in (OURS, STRONGEST):
+                published = cells[row["shape"], int(row["kib"]), method]["near_mean"]
+                require(
+                    values[method] == published, f"Rows disagree for {row['shape']}, {row['kib']}"
+                )
+        poses[values["size"], values["turn"] > 0].append({**values, "shape": row["shape"]})
+    out = [
+        (
+            "| Size | Placed | Cube within 0.08 | Bricks' error | Grid's error |"
+            " Bricks lower at 4 KiB | 8 KiB | 16 KiB | 32 KiB | Lost |"
+        ),
+        "| --: | :-- | --: | --: | --: | --: | --: | --: | --: | :-- |",
+    ]
+    for (size, turned), rows in poses.items():
+        require(len(rows) == 6 * 4 * (3 if turned else 1), "Missing or unexpected moved rows")
+        won = []
+        for cap in CAPS[:4]:
+            at = [r[OURS] < r[STRONGEST] for r in rows if r["kib"] == cap]
+            won.append(f"{sum(at)} of {len(at)}")
+        lost = defaultdict(int)
+        for r in rows:
+            lost[r["shape"]] += r[OURS] >= r[STRONGEST]
+        names = ", ".join(f"{name} {n}" for name, n in lost.items() if n)
+        out.append(
+            f"| {size:.0%} | {'turned' if turned else 'as drawn'} |"
+            f" {mean(r['close'] for r in rows):.1%} | {mean(r[OURS] for r in rows):.5f} |"
+            f" {mean(r[STRONGEST] for r in rows):.5f} | {' | '.join(won)} | {names or 'none'} |"
+        )
+    return "\n".join(out) + "\n"
+
+
 def replace_tables(text, tables, start=START):
     head, rest = text.split(start)
     return head + start + tables + END + rest.split(END, 1)[1]
@@ -396,9 +504,13 @@ def main():
         return
     speed = speed_lines(read(EVIDENCE / "query.csv"), read(EVIDENCE / "index.csv"))
     added = follow_up_lines(*load(EVIDENCE)[:2], *load_follow_up())
+    everything, groups = load_all()
+    close, moved = (read(FOLLOW_UP / "development" / f"{n}.csv") for n in ("close", "moved"))
     for report, new, start in (
         (REPORT, tables, START),
         (REPORT, added, FOLLOW_UP_START),
+        (REPORT, all_shapes_lines(everything, groups, close), ALL_START),
+        (REPORT, moved_lines(everything, moved), MOVED_START),
         (SPEED_REPORT, speed, START),
     ):
         text = report.read_text(encoding="utf-8")

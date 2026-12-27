@@ -472,28 +472,126 @@ void run_resolutions(const std::filesystem::path& folder) {
     }
 }
 
-void run_follow_up(const std::filesystem::path& folder) {
-    const auto all = cases(true);
+// Queries are timed on the final shapes only.
+void run_follow_up(bool final, const std::filesystem::path& folder) {
+    const auto all = cases(final);
     std::vector<FollowUp> results(all.size());
     share(all.size(), 4, [&](std::size_t i) { results[i] = follow_up(all[i]); });
     std::filesystem::create_directories(folder);
-    std::ofstream cells(folder / "cells.csv"), payloads(folder / "same-payload.csv"),
-        timing(folder / "timing.csv");
+    std::ofstream cells(folder / "cells.csv"), payloads(folder / "same-payload.csv");
     cells << cells_header;
     payloads << "shape,kib,same_payload\n";
     for (const auto& r : results) {
         cells << r.cells;
         payloads << r.payloads;
     }
-    cells.close();
-    payloads.close();
+    for (auto* file : {&cells, &payloads}) {
+        file->close();
+        if (!*file) {
+            throw std::runtime_error("Cannot write results");
+        }
+    }
+    if (!final) {
+        return;
+    }
+    std::ofstream timing(folder / "timing.csv");
     timing << speed_header;
     for (std::size_t i = 0; i < all.size(); ++i) {
         time_cubic(timing, all[i].solid.name, results[i]);
     }
     timing.close();
-    if (!cells || !payloads || !timing) {
-        throw std::runtime_error("Cannot write results");
+    if (!timing) {
+        throw std::runtime_error("Cannot write timings");
+    }
+}
+
+// Why the refitted cubic grid sometimes wins: the development shapes again, smaller
+// and turned. Nothing else changes. At full size as drawn this repeats the
+// development rows. Turned at full size, some shapes would leave the cube.
+Solid moved(const Solid& s, double size, int turn) {
+    std::array<Vec3, 3> axes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    if (turn) {
+        Vec3 unused;
+        std::mt19937_64 rng(turn);
+        fair::transform(rng, axes, unused);
+    }
+    Solid result = s;
+    for (auto& p : result.centres) {
+        p = (axes[0] * p.x + axes[1] * p.y + axes[2] * p.z) * size;
+    }
+    result.distance = [=, f = s.distance](Vec3 p) {
+        p = p * (1 / size);
+        return f({dot(p, axes[0]), dot(p, axes[1]), dot(p, axes[2])}) * size;
+    };
+    return result;
+}
+
+// The share of the cube within 0.08 of the surface.
+double close_share(const Case& c) {
+    const auto points = sample_queries(Sampler(c.solid), probes, c.seed + 10000, 0, .02);
+    return double(std::count_if(points.begin(), points.end(),
+                                [](const auto& q) { return std::abs(q.distance) < .08; })) /
+           double(probes);
+}
+
+void run_moved(const std::filesystem::path& folder) {
+    struct Pose {
+        double size;
+        int turn;
+    };
+
+    constexpr std::array<Pose, 9> poses{
+        {{1, 0}, {.9, 0}, {.9, 1}, {.9, 2}, {.9, 3}, {.6, 0}, {.6, 1}, {.6, 2}, {.6, 3}}};
+    auto all = cases(false);
+    std::vector<std::string> lines(6 * poses.size());
+    share(lines.size(), 4, [&](std::size_t i) {
+        const auto [size, turn] = poses[i % poses.size()];
+        auto c = all[i / poses.size()];
+        c.solid = moved(c.solid, size, turn);
+        const auto& truth = c.solid.distance;
+        const Sampler sampler(c.solid);
+        const auto fit = sample_queries(sampler, pool, c.seed, .5, .02);
+        const auto near = sampler.band(probes, c.seed + 20000);
+        const auto close = close_share(c);
+        BrickOptions options;
+        options.ordered_ties = true;
+        BrickSolver solver(truth, fit, options);
+        std::ostringstream out;
+        out << std::setprecision(10);
+        for (std::size_t k = 0; k < 4; ++k) {
+            const auto cap = caps[k] * 1024;
+            const auto side = PackedGrid::largest(cap, 8);
+            const auto start = decoded_samples(plain_grid(truth, side));
+            const PackedGrid grid(refit_grid(fit, start, side, cubic_weights), side, 8);
+            const BrickField bricks(solver.solve(cap).field.payload());
+            double ours = 0, theirs = 0;
+            for (const auto& q : near) {
+                ours += std::abs(bricks.query_blended(q.point) - q.distance);
+                theirs += std::abs(grid.query_cubic(q.point) - q.distance);
+            }
+            out << c.solid.name << ',' << size << ',' << turn << ',' << caps[k] << ',' << close
+                << ',' << ours / double(probes) << ',' << theirs / double(probes) << '\n';
+        }
+        lines[i] = out.str();
+    });
+    std::filesystem::create_directories(folder);
+    std::ofstream file(folder / "moved.csv"), shares(folder / "close.csv");
+    file << "shape,size,turn,kib,close,blended,refit_cubic_grid_q8\n";
+    for (const auto& line : lines) {
+        file << line;
+    }
+    const auto final = cases(true);
+    all.insert(all.end(), final.begin(), final.end());
+    shares << "shape,group,close\n";
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const char* group = i < 6 + fresh_count ? all[i].group.c_str() : "final";
+        shares << all[i].solid.name << ',' << group << ',' << close_share(all[i]) << '\n';
+    }
+    for (auto* stream : {&file, &shares}) {
+        stream->close();
+        if (!*stream) {
+            throw std::runtime_error("Cannot write results");
+        }
     }
 }
 
@@ -565,13 +663,16 @@ int main(int argc, char** argv) {
             brick::run(mode == "final", argv[2]);
         } else if (mode == "speed" && argc == 3) {
             brick::speed(argv[2]);
-        } else if (mode == "follow-up" && argc == 3) {
-            brick::run_follow_up(argv[2]);
+        } else if ((mode == "follow-up" || mode == "follow-up-dev") && argc == 3) {
+            brick::run_follow_up(mode == "follow-up", argv[2]);
+        } else if (mode == "moved" && argc == 3) {
+            brick::run_moved(argv[2]);
         } else if (mode == "resolution" && argc == 3) {
             brick::run_resolutions(argv[2]);
         } else {
             throw std::invalid_argument("Usage: sdf_brick_continuity shapes [TRIAL] | "
-                                        "dev|final|speed|follow-up|resolution DIR");
+                                        "dev|final|speed|follow-up|follow-up-dev|"
+                                        "moved|resolution DIR");
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
