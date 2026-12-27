@@ -28,6 +28,10 @@ struct BrickOptions {
     std::size_t parents_per_level = 4096;
     // Finest candidate lattice, in cells per domain axis, at the full depths.
     unsigned max_resolution = 64;
+    // Break exact ties in size and loss by layout, so that every C++ library
+    // writes the same payload. A cell without fitting points then stores a plane.
+    // Off by default, which keeps the payloads already published.
+    bool ordered_ties = false;
 };
 
 struct BrickCandidate {
@@ -48,6 +52,7 @@ struct BrickTree {
     Box domain;
     std::vector<BrickNode> nodes;
     std::size_t sample_count{}, oracle_calls{};
+    bool ordered_ties{};
     BrickTree(const Distance& oracle, const Samples& fit, BrickOptions options = {}, Box box = {});
 };
 
@@ -70,12 +75,23 @@ class BrickField {
     double scale_{};
     std::vector<unsigned char> data_;
 
+    double leaf_value(std::size_t at, unsigned char kind, Vec3 u, double width) const;
+    void gather(Vec3 u, double width, std::size_t at, unsigned char kind, double& sum,
+                double& total) const;
+
   public:
     BrickField(const Distance& oracle, const BrickTree& tree, const BrickAllocation& allocation);
     // Rejects anything that is not exactly one well-formed payload.
     explicit BrickField(std::vector<unsigned char> payload, Box domain = {});
 
+    // The value of the one leaf that holds the point. It can jump at leaf faces.
     double query(Vec3 p) const;
+
+    // The same payload read as a continuous function. Each leaf fades from one to
+    // zero across its faces, over a quarter of its own cell on either side, and the
+    // result is the weighted mean of the leaves in reach. Equal to query() wherever
+    // only one leaf is in reach.
+    double query_blended(Vec3 p) const;
 
     std::size_t payload_bytes() const {
         return data_.size();

@@ -16,6 +16,8 @@ endfunction()
 
 add_library(sdf_core
   src/core/allocation.cpp
+  src/core/brick.cpp
+  src/core/brick_solver.cpp
   src/core/field.cpp
   src/core/metrics.cpp
   src/core/oracle.cpp
@@ -103,6 +105,12 @@ sdf_benchmark(sdf_variance_bench variance_benchmark.cpp)
 sdf_benchmark(sdf_distortion_bench distortion_benchmark.cpp)
 sdf_benchmark(sdf_refinement_bench refinement_benchmark.cpp)
 sdf_benchmark(sdf_fidelity_bench fidelity_benchmark.cpp)
+sdf_benchmark(sdf_brick_bench brick_benchmark.cpp)
+sdf_benchmark(sdf_brick_continuity brick_continuity.cpp)
+sdf_benchmark(sdf_brick_speed brick_speed.cpp)
+find_package(Threads REQUIRED)
+target_link_libraries(sdf_brick_bench PRIVATE Threads::Threads)
+target_link_libraries(sdf_brick_continuity PRIVATE Threads::Threads)
 
 add_library(sdf_generalization_driver STATIC
   src/apps/generalization_driver.cpp
@@ -153,6 +161,8 @@ if(BUILD_TESTING)
   sdf_test(sdf_tests test_core.cpp sdf_core sdf_correctness "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
   sdf_test(sdf_allocation_tests test_allocation.cpp sdf_core sdf_allocation_correctness)
   sdf_test(sdf_precision_tests test_precision.cpp sdf_core sdf_precision_correctness)
+  sdf_test(sdf_brick_tests test_brick.cpp sdf_core sdf_brick_correctness)
+  sdf_test(sdf_brick_solver_tests test_brick_solver.cpp sdf_core sdf_brick_solver_correctness)
   sdf_test(sdf_tail_tests test_tail.cpp sdf_core sdf_tail_correctness)
   sdf_test(sdf_robust_tests test_robust.cpp sdf_core sdf_robust_correctness)
   sdf_test(sdf_generalization_tests test_generalization.cpp sdf_core sdf_generalization_correctness)
