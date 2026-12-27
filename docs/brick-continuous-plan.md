@@ -63,7 +63,7 @@ Run once: `sdf_brick_continuity final DIR`.
 seed 50318827 plus the family number (`src/apps/brick_panel.hpp`). Thirteen are sharp-edged or
 perforated: plate, colander, spur gear, bracket, grille, stairs, nut, lattice, cross, window,
 cup, wedge and flute. Seven are smooth: twin helix, burr, links, bowl, peanut, horseshoe and
-die. The bowl and die do have some sharp edges. Eleven have thin parts with 256 known points
+die. The bowl and die do have some sharp edges. Ten have thin parts with 256 known points
 inside. The lattice is close in kind to the development cube.
 
 The generator was checked on sixteen trial seeds without building any field. In 317 of 320
