@@ -34,6 +34,10 @@ template <class T> void write(unsigned char* p, T x) {
     std::memcpy(p, &x, sizeof(x));
 }
 
+bool valid_children(std::size_t parent, std::size_t first, std::size_t count) {
+    return first > parent && first <= count && count - first >= 8;
+}
+
 std::size_t payload(Encoding e) {
     if (e == Encoding::f32) {
         return 32;
@@ -371,7 +375,8 @@ PrecisionTree::PrecisionTree(const Distance& oracle, const Samples& fit, unsigne
 std::vector<RefinementCandidate> PrecisionTree::refine_depth_seven(const Distance& oracle,
                                                                    const Samples& ranking,
                                                                    std::size_t max_parents) {
-    if (max_parents > 32768 || ranking.empty()) {
+    if (nodes.empty() || nodes.size() != spatial.nodes.size() || max_parents > 32768 ||
+        ranking.empty()) {
         throw std::invalid_argument("Invalid depth-seven ranking request");
     }
     std::vector<RefinementCandidate> terminal;
@@ -380,6 +385,9 @@ std::vector<RefinementCandidate> PrecisionTree::refine_depth_seven(const Distanc
                                                                   unsigned d) {
         auto first = spatial.nodes[v].field.first_child;
         if (first) {
+            if (!valid_children(v, first, nodes.size())) {
+                throw std::invalid_argument("Invalid child range");
+            }
             if (d >= 6) {
                 throw std::invalid_argument(
                     "Expected maximum depth six before depth-seven refinement");
@@ -465,7 +473,7 @@ std::vector<RefinementCandidate> PrecisionTree::refine_depth_six(const Distance&
         Box b = spatial.domain;
         for (unsigned d = 0; d < 5; ++d) {
             const auto first = spatial.nodes[v].field.first_child;
-            if (!first || first + 7 >= nodes.size()) {
+            if (!valid_children(v, first, nodes.size())) {
                 throw std::invalid_argument("Expected full depth-five tree");
             }
             const auto c = b.octant(fit[i].point);
@@ -489,7 +497,7 @@ std::vector<RefinementCandidate> PrecisionTree::refine_depth_six(const Distance&
                 ranked.push_back({v, ids[v].size(), b, nodes[v].loss[2]});
             }
         } else {
-            if (!first || first + 7 >= nodes.size()) {
+            if (!valid_children(v, first, nodes.size())) {
                 throw std::invalid_argument("Expected full depth-five tree");
             }
             for (unsigned c = 0; c < 8; ++c) {
@@ -578,7 +586,7 @@ PrecisionDP::PrecisionDP(const PrecisionTree& t, std::size_t max_bytes, Encoding
         }
         const auto first = t.spatial.nodes[v].field.first_child;
         if (first) {
-            if (first <= v || first + 7 >= t.nodes.size()) {
+            if (!valid_children(v, first, t.nodes.size())) {
                 throw std::invalid_argument("Invalid candidate ordering");
             }
             std::vector<State> previous{{1, 0, Encoding::branch, {}}};
@@ -687,7 +695,7 @@ PackedField::PackedField(const PrecisionTree& t, const PrecisionAllocation& a)
         const auto e = a.choice[v];
         if (e == Encoding::branch) {
             const auto first = t.spatial.nodes[v].field.first_child;
-            if (first <= v || first > t.nodes.size() || t.nodes.size() - first < 8) {
+            if (!valid_children(v, first, t.nodes.size())) {
                 throw std::invalid_argument("Invalid child range");
             }
             const auto pos = reserve(32);
