@@ -2,8 +2,9 @@
 
 How should you spend 32 KiB to preserve a thin 3D shape?
 
-Open the [interactive demo](docs/demo/index.html) locally to compare the ring and a narrow
-gap at four budgets. [Regenerate the fields](docs/demo/README.md).
+Clone or download this repository and open `docs/demo/index.html` in a browser to compare
+the ring and a narrow gap at four budgets. It works offline and needs no build. The
+[demo notes](docs/demo/README.md) explain how to regenerate its fields.
 
 A C++17 solver decides where to add detail and how many bits to spend per sample.
 Python experiments measure average error, tail risk and CPU query time.
@@ -44,25 +45,80 @@ behind unchosen parents. That gave a [second check of optimality][cert] independ
 dynamic program. In a [synthetic test](tests/test_allocation.cpp), an initially costly
 split unlocks a better one. Greedy finishes with a loss of 15. The exact solver achieves 9.
 
+In a [later stress test](docs/allocation-bounds.md) on three analytic shapes, greedy
+missed the minimum in 133 of 1,116 cases across four ways of measuring error.
+Grouping a costly split with the ones it unlocks gives a lower bound on the best
+possible loss at each budget.
+
 [cert]: docs/allocation-v1/certificates.csv
 
-## What does compression cost at query time?
+## How fast can the packed field run?
 
 The [packed field](include/sdf/precision.hpp) stores the tree in one contiguous buffer.
-Each four-byte descriptor uses its low two bits to identify a branch or a leaf encoding.
-A branch points to eight consecutive descriptors. A [query](src/core/precision.cpp) follows
-offsets to a leaf, decodes eight distances and interpolates between them.
+Each four-byte descriptor uses its two low bits to identify a branch or a leaf encoding.
+An 8-bit leaf takes **20 bytes** including metadata, down from **36 bytes** for
+float32. That leaves room for finer cells. In the original
+[precision study](docs/precision-study.md), 8-bit fields reduced near-surface root mean
+squared error by **31%** at 16 KiB, but took longer to query.
 
-An 8-bit leaf takes **20 bytes** including metadata, down from **36 bytes** for float32.
-At a 16 KiB cap, that left room for finer cells and reduced near-surface root mean squared
-error by **31%**. Warm CPU query time rose from **48.86 to 63.25 ns**.
+The [optimised query](src/core/precision.cpp) follows offsets to a leaf and decodes
+eight distances together using AVX2 and FMA on supported x86-64 builds. It keeps
+the interpolation sum in the same order.
 
-How much of that cost came from traversing a deeper tree? The
-[benchmark](docs/precision-study.md) also measured a float32 copy of the 8-bit tree.
-With identical cell boundaries and a larger buffer, it took **54.51 ns** per query.
-The remaining difference includes both decoding and cache effects. These
-[timings](docs/precision-v1/summary.csv) average per-field batch medians over 24 cases
-on one machine.
+Across four shapes and four memory caps, **median 8-bit query time fell 43.67%**
+on a quiet Ryzen 7 5700U (95% interval 43.26 to 43.87%). All 384 pairs were faster. The
+predictions matched bit for bit and the fields used the same number of bytes.
+
+| Measurement | Before | After | Reduction |
+|---|---:|---:|---:|
+| 8-bit query on the torus at 16 KiB | 34.22 ns | 19.64 ns | 42.69% |
+| Float32 query on the torus at 16 KiB | 27.25 ns | 19.28 ns | 29.39% |
+| Distance evaluations for a depth-five tree | 299,592 | 35,937 | 88.0% |
+| Precision tree construction on the [torus mesh](fixtures/torus.off) | 1,160 ms | 185 ms | 84.0% |
+
+The [tree builder](src/core/allocation.cpp) can reuse distances where adjacent cells
+share a corner. At depth five, 37,449 nodes need only 33³ distinct corner samples.
+The builder releases about 141 KiB of scratch space when it finishes. For deterministic
+distance functions, callers can opt in with `CornerEvaluation::deduplicated`. If rounding
+would change a corner coordinate, the builder falls back to evaluating each corner.
+
+<details>
+<summary>Benchmark conditions and the remaining cost of compression</summary>
+
+The [before and after builds](https://github.com/Kxnar/sdf-budget-lab/compare/abc5b1d...8d19567)
+ran on a Ryzen 7 5700U. The [CPU benchmark](docs/cpu-benchmark.md#gcc-historical-comparison)
+used Linux, GCC 16.2.1, Release, CGAL off and AVX2/FMA on the optimised path.
+Each build queried the same 32,768 points one at a time after warming up. The builds
+alternated which went first over 24 pairs per shape and cap (8, 16, 32 and 64 KiB).
+The one-minute load rose from 0.45 to 1.01 on 16 threads. An
+[earlier run](docs/cpu-benchmark.md#earlier-gcc-run) gave 43.73%.
+
+The table gives the median time for each build. The percentage reduction was
+calculated within each pair. The median reductions for each shape and cap ranged
+from 36.05% to 49.57%. The median of those 16 reductions was 43.67%.
+
+The separate mesh test used Clang 23.1.5 and CGAL EPICK over six alternating pairs.
+It timed tree construction, including temporary storage, before the solver selected
+and packed the final field.
+
+At a fixed budget, the two encodings can choose different trees. A separate 48-round
+test gave float32 the exact same splits as the 8-bit field, using 29,028 bytes.
+The median time gap fell from **7.34 to 2.03 ns per query** (72.3%). This comparison
+holds traversal depth fixed but cannot separate decoding time from memory layout
+and cache effects.
+
+Two later changes were timed separately, against different starting points. Their
+reductions do not add to the one above.
+
+- [Single queries](docs/cpu-benchmark.md#serial-packed-queries-after-the-batch-work) took a
+  further 11.08 to 16.42% less time across three compiler builds.
+- If you already have an array of points, `query_batch` can work on several at once. 8-bit
+  batches of `Vec3` points took [43.05 to 45.56% less time][batch] than a loop over the
+  optimised query.
+
+[batch]: docs/cpu-benchmark.md#quiet-batch-repeat-after-the-rounding-fix
+
+</details>
 
 ## Does optimising the worst 1% protect the shape?
 
@@ -79,16 +135,18 @@ distribution, with identical points across methods. An [independent Python decod
 recomputed the metrics from the packed fields and every saved evaluation point.
 
 A [mixed loss](docs/pareto-study.md) cut near-surface MAE by **17.7%** versus pure tail
-allocation on fresh samples. CVaR99 rose **1.9%**. None of the eight policies passed
-both sign checks on the smaller features.
+allocation on fresh samples over 12 paired cases. Near-surface CVaR99 rose **1.9%**. None of
+the eight policies passed both sign checks on the smaller features.
 
 When the [query mix was uncertain](docs/robust-study.md), minimising worst-case regret
 cut the cost of guessing wrong by **16.6%**. Near-surface MAE rose **7.1%**, missing
 the 5% limit.
 
-For uniform queries, [512 stratified labels](docs/variance-study.md) gave **24.9%**
-lower MAE estimator variance and **21.1%** lower field selection regret than 1,000
-ordinary Monte Carlo labels across six fixed menus.
+Checking a field also costs distance evaluations. With 1,000 labels each,
+[stratified sampling](docs/variance-study.md) gave **39.2%** lower MAE estimator variance
+than ordinary Monte Carlo and **11.2%** lower field selection regret, averaged over six
+fixed menus. Regret rose slightly on two of them. Even 512 stratified labels beat 1,000
+ordinary ones, by 24.9% and 21.1%.
 
 [pairs]: docs/tail-v1/tail-evaluation-v1-paired.csv
 [verify]: scripts/tail/tail_evidence.py
@@ -99,9 +157,9 @@ ordinary Monte Carlo labels across six fixed menus.
 On a held-out rounded box, the adaptive field passed the distance,
 feature, width and topology checks using **25.0% fewer bytes** than the strongest tested
 8-bit baseline across five fitting seeds. All three evaluable real meshes failed the combined
-checks in [the same study](docs/generalization-v1/report.md). A
-[stricter audit](docs/generalization-v2-current-interpretation.md) later overturned 15
-passes at larger budgets. The rounded-box saving held up.
+checks. A [stricter audit](docs/generalization-v2-current-interpretation.md) later overturned
+15 passes at larger budgets. The rounded-box saving held up. The
+[original report](docs/generalization-v1/report.md) is kept as a record from before that audit.
 
 A [follow-up on four new meshes](docs/generalization-v2/final/report.md) kept the triangles
 and quantised their vertex coordinates to 24 bits. On the three meshes with reliable references,
@@ -248,7 +306,9 @@ python -m unittest discover -s tests -p "test_*.py"
 python scripts/allocation/verify_allocation.py docs/allocation-v1/evidence.zip
 ```
 
-Use commit `09ff910` for archival replay against the original source hashes. The
+The last command checks the current archive and the source snapshots inside it. To check
+against the original source tree, check out `09ff910` and run `scripts/verify_allocation.py`,
+its path at that commit. The
 [publication notes](docs/publication-notes.md) explain the manifests and later repository
 reorganisation. See [AGENTS.md](AGENTS.md) for the pre-commit hook and contributor guidance.
 
