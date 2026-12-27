@@ -73,10 +73,13 @@ int main(int argc, char** argv) {
             write(".field", scene.field->data(), scene.field->size());
             write(".grid", scene.grid->data().data(), scene.grid->data().size());
             // One row per point: whole volume, then near the surface, then centres.
-            std::vector<std::array<double, 6>> rows;
+            // The last two values are at the float32 position that a GPU can be given.
+            // It differs only for centre points, which can lie on a cell face.
+            std::vector<std::array<double, 8>> rows;
             const auto add = [&](Vec3 p, double distance) {
-                rows.push_back(
-                    {p.x, p.y, p.z, distance, scene.field->query(p), scene.grid->query(p)});
+                const Vec3 q{float(p.x), float(p.y), float(p.z)};
+                rows.push_back({p.x, p.y, p.z, distance, scene.field->query(p),
+                                scene.grid->query(p), scene.field->query(q), scene.grid->query(q)});
             };
             for (const auto& s : scene.volume) {
                 add(s.point, s.distance);
