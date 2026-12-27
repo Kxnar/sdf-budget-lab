@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>SDF Budget Lab · Live allocator</title>
+        <meta
+            name="description"
+            content="Drag a memory budget to rebuild a 3D signed distance field in C++ and WebAssembly."
+        />
+        <link rel="stylesheet" href="style.css" />
+        <script type="module" src="app.js"></script>
+    </head>
+    <body>
+        <header>
+            <h1>
+                <svg viewBox="0 0 32 34" aria-hidden="true">
+                    <path
+                        d="M16 1 31 9.5 16 18 1 9.5Z M16 18V33L1 24.5v-15 M16 33l15-8.5v-15 M8.5 5.25l15 8.5v15 M8.5 13.75l15-8.5 M16 25.5l15-8.5 M23.5 21.25l7.5-4.25"
+                    />
+                </svg>
+                SDF Budget Lab
+            </h1>
+            <nav aria-label="Project">
+                <a href="explorer/">Field explorer</a>
+                <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
+                    >Studies</a
+                >
+                <a href="https://github.com/Kxnar/sdf-budget-lab">GitHub ↗</a>
+            </nav>
+        </header>
+
+        <main>
+            <section id="stage" aria-label="3D object" aria-busy="true">
+                <canvas
+                    tabindex="0"
+                    aria-label="Rotate the field with the arrow keys. Home resets the view."
+                ></canvas>
+                <div id="modes" role="group" aria-label="View">
+                    <button aria-pressed="true">
+                        <svg viewBox="0 0 20 20">
+                            <circle cx="10" cy="10" r="7.5" />
+                            <path d="M5 10a5 5 0 0 1 5-5" />
+                        </svg>
+                        Surface
+                    </button>
+                    <button aria-pressed="false">
+                        <svg viewBox="0 0 20 20">
+                            <path d="M2 2h16v16H2ZM2 10h16M10 2v16M14 2v8M10 6h8" />
+                        </svg>
+                        Cell cost
+                    </button>
+                    <button aria-pressed="false">
+                        <svg viewBox="0 0 20 20">
+                            <path d="M10 1v18 M7 4H2v12h5 M13 4h5v12h-5" />
+                        </svg>
+                        Compare
+                    </button>
+                </div>
+                <div id="split" hidden>
+                    <span>Adaptive</span><span>Uniform grid</span>
+                    <div
+                        id="divider"
+                        role="slider"
+                        tabindex="0"
+                        aria-label="Adaptive share of the view"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        aria-valuenow="50"
+                    >
+                        <svg viewBox="0 0 36 36"><path d="m14 13-5 5 5 5m8-10 5 5-5 5" /></svg>
+                    </div>
+                </div>
+                <div id="legend" hidden>
+                    <span>Bytes per region</span>
+                    <span><i></i>20</span>
+                    <span><i></i>164</span>
+                    <span><i></i>308</span>
+                    <span><i></i>884+</span>
+                </div>
+                <div id="caption">
+                    <strong id="name">Trefoil knot</strong>
+                    <span id="hint"><span id="leaves"></span> · Drag to rotate</span>
+                </div>
+                <button id="reset" aria-label="Reset rotation" title="Reset rotation">
+                    <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" /></svg>
+                </button>
+                <p id="status" role="status">Fitting the trefoil…</p>
+                <p id="fallback" hidden>
+                    This view needs WebGL 2, WebAssembly and a worker.
+                    <a href="explorer/">Open the saved fields and slices</a>.
+                </p>
+                <noscript>Enable JavaScript for the live solver.</noscript>
+            </section>
+
+            <aside>
+                <section class="budget">
+                    <label for="budget">Memory budget</label>
+                    <output for="budget"><span id="amount">32</span> KiB</output>
+                    <input
+                        id="budget"
+                        type="range"
+                        min="0"
+                        max="96"
+                        value="48"
+                        aria-valuetext="32 KiB"
+                    />
+                    <div class="ticks" aria-hidden="true">
+                        <span>4</span><span>8</span><span>16</span><span>32</span> <span>64</span
+                        ><span>128</span><span>256</span>
+                    </div>
+                    <p>
+                        Drag to rebuild the shape. The C++ solver splits cells where extra samples
+                        reduce fitting error most.
+                    </p>
+                </section>
+                <section class="numbers" aria-label="Measured results">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Field</th>
+                                <th>Bytes</th>
+                                <th>Mean error</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th>Adaptive</th>
+                                <td id="packed">—</td>
+                                <td id="adaptiveError">—</td>
+                            </tr>
+                            <tr>
+                                <th>Uniform grid</th>
+                                <td id="grid">—</td>
+                                <td id="uniformError">—</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="timing">
+                        <span>Allocation + packing</span><strong id="time">—</strong>
+                    </div>
+                    <p>
+                        Mean absolute error at 4,096 shared points across the volume. Lower is
+                        better.
+                    </p>
+                </section>
+                <section class="objects">
+                    <h2>Object</h2>
+                    <div role="group" aria-label="Choose a shape" id="objects">
+                        <button aria-pressed="true" title="Trefoil knot">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="M15 31C5 30 2 20 6 15c5-6 17-1 25 7 8 9 4 19-4 20-9 2-15-7-11-16 5-12 20-18 26-11 6 9-4 18-14 17-13-1-20-11-13-21 5-8 18-5 19 5"
+                                />
+                            </svg>
+                            Knot
+                        </button>
+                        <button aria-pressed="false" title="Spur gear">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="M20 4h8l1 5 3 1 5-3 5 6-3 4 1 3 5 1v7l-5 1-1 3 3 5-6 5-4-3-3 1-1 5h-8l-1-5-3-1-4 3-6-5 3-5-1-3-5-1v-7l5-1 1-3-3-4 5-6 5 3 3-1Z"
+                                />
+                                <circle cx="24" cy="24" r="7" />
+                            </svg>
+                            Gear
+                        </button>
+                        <button aria-pressed="false" title="Orbital rings">
+                            <svg viewBox="0 0 48 48">
+                                <circle cx="24" cy="24" r="5" />
+                                <ellipse
+                                    cx="24"
+                                    cy="24"
+                                    rx="22"
+                                    ry="10"
+                                    transform="rotate(-37 24 24)"
+                                />
+                                <ellipse
+                                    cx="24"
+                                    cy="24"
+                                    rx="19"
+                                    ry="9"
+                                    transform="rotate(53 24 24)"
+                                />
+                            </svg>
+                            Orbits
+                        </button>
+                        <button aria-pressed="false" title="Drilled cube">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="m24 3 19 10v22L24 45 5 35V13Zm0 42V23L5 13m19 10 19-10M15 8l19 10v22M34 8 15 18v22M5 24l19 10 19-10"
+                                />
+                            </svg>
+                            Cube
+                        </button>
+                        <button aria-pressed="false" title="Coil spring">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="M10 12C9 6 36 1 38 8S12 26 10 18 36 5 38 16 12 35 10 26 36 14 38 24 12 43 10 34 36 22 38 32C39 37 22 43 13 43"
+                                />
+                            </svg>
+                            Spring
+                        </button>
+                    </div>
+                    <button id="upload">
+                        <svg viewBox="0 0 20 20">
+                            <path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5" />
+                        </svg>
+                        Choose or drop an OBJ or STL
+                    </button>
+                    <input id="file" type="file" accept=".obj,.stl" hidden />
+                    <p>Your mesh stays on this device. Nothing is uploaded.</p>
+                    <p id="error" role="alert" hidden></p>
+                </section>
+            </aside>
+        </main>
+        <footer>
+            <details>
+                <summary>How it works</summary>
+                <p>
+                    A signed distance field stores distances to a surface. Negative values are
+                    inside. The GPU traces rays through the packed field to find the surface. Thin
+                    parts can vanish and adjoining cells can disagree.
+                </p>
+                <p>
+                    The browser builds a tree of candidate cells once per object. A C++ tree
+                    knapsack solver in WebAssembly chooses which cells to split under the cap. Each
+                    branch takes 4 bytes. Each leaf takes 20, including its eight 8-bit samples. In
+                    Cell cost, lines outline leaves. Colour totals the bytes in each level-three
+                    cell and its descendants, or a coarser leaf.
+                </p>
+                <p>
+                    Both fields get the same cap. The uniform grid uses the largest cube of 32-bit
+                    samples that fits. Bytes count the two buffers separately, excluding solver
+                    memory and GPU copies. Time covers adaptive allocation and packing on this
+                    device after fitting.
+                </p>
+                <p>
+                    Mean error compares each field with the source formula or mesh on independent
+                    points across a cube two units wide. This measures distance values, so a lower
+                    error can still come with missing pieces.
+                </p>
+                <p>
+                    For imports, use a closed mesh with consistent face directions, up to 4 MiB and
+                    20,000 triangles. Self-intersections can give incorrect signs.
+                </p>
+                <p>
+                    All five objects are made here from formulas.
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/src/apps/live_geometry.hpp"
+                        >Shape definitions</a
+                    >
+                    ·
+                    <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/live/README.md"
+                        >Checks and limits</a
+                    >
+                    ·
+                    <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go">Published studies</a>
+                </p>
+            </details>
+            <a href="explorer/">Explore saved fields and missed rays ↗</a>
+        </footer>
+    </body>
+</html>

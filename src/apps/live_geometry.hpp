@@ -1,0 +1,273 @@
+#pragma once
+#include "sdf/surface.hpp"
+#include <map>
+#include <set>
+
+namespace live {
+using namespace sdf;
+
+inline double squared(Vec3 v) {
+    return dot(v, v);
+}
+
+inline double segment_squared(Vec3 p, Vec3 a, Vec3 b) {
+    const auto edge = b - a;
+    return squared(p - a - edge * std::clamp(dot(p - a, edge) / squared(edge), 0., 1.));
+}
+
+struct Primitive {
+    Vec3 a, b, c;
+
+    double distance_squared(Vec3 p, bool curve) const {
+        if (curve) {
+            return segment_squared(p, a, b);
+        }
+        const Vec3 n = cross(b - a, c - a);
+        if (dot(cross(b - a, p - a), n) >= 0 && dot(cross(c - b, p - b), n) >= 0 &&
+            dot(cross(a - c, p - c), n) >= 0) {
+            const double h = dot(p - a, n);
+            return h * h / squared(n);
+        }
+        return std::min(
+            {segment_squared(p, a, b), segment_squared(p, b, c), segment_squared(p, c, a)});
+    }
+
+    // Half-open edges in projection give one crossing on shared edges.
+    bool crosses(Vec3 p) const {
+        bool inside = false;
+        const auto edge = [&](Vec3 u, Vec3 v) {
+            if (u.z > v.z) {
+                std::swap(u, v);
+            }
+            if (u.z <= p.z && p.z < v.z && (p.y - u.y) * (v.z - u.z) < (v.y - u.y) * (p.z - u.z)) {
+                inside = !inside;
+            }
+        };
+        edge(a, b);
+        edge(b, c);
+        edge(c, a);
+        const auto n = cross(b - a, c - a);
+        return inside && n.x != 0 && dot(n, a - p) / n.x > 0;
+    }
+};
+
+// A small, floating-point reference for the interactive demo. Closed meshes use
+// odd/even ray crossings. Curves use the distance to a union of equal-radius capsules.
+class Geometry {
+    struct Node {
+        Vec3 lo{1, 1, 1}, hi{-1, -1, -1};
+        unsigned start{}, end{}, left{}, right{};
+
+        double bound(Vec3 p) const {
+            double d = 0;
+            for (int i = 0; i < 3; ++i) {
+                const double delta = std::max({0., lo[i] - p[i], p[i] - hi[i]});
+                d += delta * delta;
+            }
+            return d;
+        }
+    };
+
+    std::vector<Primitive> faces;
+    std::vector<Node> nodes;
+    double radius;
+
+    unsigned build(unsigned start, unsigned end) {
+        const unsigned index = nodes.size();
+        nodes.emplace_back();
+        Node n;
+        n.start = start;
+        n.end = end;
+        for (unsigned i = start; i < end; ++i) {
+            for (auto p : {faces[i].a, faces[i].b, faces[i].c}) {
+                for (int j = 0; j < 3; ++j) {
+                    n.lo[j] = std::min(n.lo[j], p[j]);
+                    n.hi[j] = std::max(n.hi[j], p[j]);
+                }
+            }
+        }
+        if (end - start > 6) {
+            const auto d = n.hi - n.lo;
+            const int axis = d.x > d.y && d.x > d.z ? 0 : (d.y > d.z ? 1 : 2);
+            const auto mid = (start + end) / 2;
+            std::nth_element(faces.begin() + start, faces.begin() + mid, faces.begin() + end,
+                             [axis](const Primitive& a, const Primitive& b) {
+                                 return (a.a + a.b + a.c)[axis] < (b.a + b.b + b.c)[axis];
+                             });
+            n.left = build(start, mid);
+            n.right = build(mid, end);
+        }
+        nodes[index] = n;
+        return index;
+    }
+
+    void nearest(unsigned index, Vec3 p, double& best) const {
+        const auto& node = nodes[index];
+        if (!node.left) {
+            for (auto i = node.start; i < node.end; ++i) {
+                best = std::min(best, faces[i].distance_squared(p, radius > 0));
+            }
+            return;
+        }
+        auto a = node.left, b = node.right;
+        double da = nodes[a].bound(p), db = nodes[b].bound(p);
+        if (da > db) {
+            std::swap(a, b);
+            std::swap(da, db);
+        }
+        if (da < best) {
+            nearest(a, p, best);
+        }
+        if (db < best) {
+            nearest(b, p, best);
+        }
+    }
+
+    bool inside(unsigned index, Vec3 p) const {
+        const auto& n = nodes[index];
+        if (p.x > n.hi.x || p.y < n.lo.y || p.y > n.hi.y || p.z < n.lo.z || p.z > n.hi.z) {
+            return false;
+        }
+        if (n.left) {
+            return inside(n.left, p) != inside(n.right, p);
+        }
+        bool parity = false;
+        for (auto i = n.start; i < n.end; ++i) {
+            parity ^= faces[i].crosses(p);
+        }
+        return parity;
+    }
+
+  public:
+    Geometry(std::vector<Primitive> primitives, double r)
+        : faces(std::move(primitives)), radius(r) {
+        build(0, faces.size());
+    }
+
+    double operator()(Vec3 p) const {
+        double best = 16;
+        nearest(0, p, best);
+        const auto d = std::sqrt(best);
+        return radius > 0 ? d - radius : (inside(0, p) ? -d : d);
+    }
+};
+
+inline Distance mesh(const double* coords, unsigned count) {
+    Surface surface;
+    std::map<std::array<double, 3>, unsigned> ids;
+    std::map<std::pair<unsigned, unsigned>, int> winding;
+    std::set<std::array<std::uint32_t, 3>> seen;
+    std::vector<Primitive> faces;
+    for (unsigned i = 0; i < count; ++i) {
+        std::array<std::uint32_t, 3> tri;
+        for (auto& id : tri) {
+            const Vec3 v{coords[0], coords[1], coords[2]};
+            coords += 3;
+            if (!Box{}.contains(v)) {
+                throw std::invalid_argument("Invalid mesh coordinates.");
+            }
+            const auto entry = ids.emplace(std::array<double, 3>{v.x, v.y, v.z}, ids.size());
+            if (entry.second) {
+                surface.vertices.push_back(v);
+            }
+            id = entry.first->second;
+        }
+        auto sorted = tri;
+        std::sort(sorted.begin(), sorted.end());
+        if (!seen.insert(sorted).second) {
+            throw std::invalid_argument("Remove duplicate faces from the mesh.");
+        }
+        const auto& v = surface.vertices;
+        Primitive t{v[tri[0]], v[tri[1]], v[tri[2]]};
+        if (squared(cross(t.b - t.a, t.c - t.a)) < 1e-24) {
+            throw std::invalid_argument("Remove zero-area or very small triangles.");
+        }
+        for (int j = 0; j < 3; ++j) {
+            const auto a = tri[j], b = tri[(j + 1) % 3];
+            winding[std::minmax(a, b)] += a < b ? 1 : -1;
+        }
+        faces.push_back(t);
+        surface.triangles.push_back(tri);
+    }
+    if (!surface_topology(surface).closed_manifold()) {
+        throw std::invalid_argument(
+            "Open or non-manifold mesh. Close holes and remove duplicate faces.");
+    }
+    for (const auto& edge : winding) {
+        if (edge.second) {
+            throw std::invalid_argument(
+                "Inconsistent face directions. Recalculate outward normals.");
+        }
+    }
+    return Geometry(std::move(faces), 0);
+}
+
+inline double planar(double x, double y) {
+    return std::sqrt(x * x + y * y);
+}
+
+inline double gear(Vec3 p) {
+    const double r = planar(p.x, p.y);
+    // Fold the profile into a 30 degree sector for the teeth and a 60 degree
+    // sector for the lightening holes.
+    const double a = std::abs(p.x), b = std::abs(p.y);
+    constexpr double k = 0.8660254037844386;
+    const double x = std::max({a, b, k * a + .5 * b, k * b + .5 * a});
+    const double y = std::sqrt(std::max(0., r * r - x * x));
+    const double teeth = std::max(x - .86, y + .22 * (x - .73) - .094);
+    const double hole = std::min(planar(a - .46, b), planar(a - .23, b - .46 * k));
+    const double plate = std::max({std::min(r - .7, teeth), .126 - hole, std::abs(p.z) - .119});
+    const double boss = std::max(r - .266, std::abs(p.z) - .21);
+    return std::max(std::min(plate, boss), .124 - r);
+}
+
+inline double orbits(Vec3 p) {
+    const auto ring = [](double x, double y, double z, double r) {
+        return planar(planar(x, y) - r, z) - .046;
+    };
+    return std::min({norm(p) - .23, ring(p.x, p.y, p.z, .84), ring(p.y, p.z, p.x, .66),
+                     ring(p.z, p.x, p.y, .48)});
+}
+
+inline double lattice(Vec3 p) {
+    const auto hole = [](double v) { return std::min(std::abs(v), std::abs(std::abs(v) - .4)); };
+    const double x = hole(p.x), y = hole(p.y), z = hole(p.z);
+    const double bore = std::min({planar(x, y), planar(y, z), planar(z, x)});
+    const double box = norm({std::max(std::abs(p.x) - .5, 0.), std::max(std::abs(p.y) - .5, 0.),
+                             std::max(std::abs(p.z) - .5, 0.)}) -
+                       .106;
+    return std::max(box, .146 - bore);
+}
+
+inline Distance shape(unsigned id) {
+    if (id == 1) {
+        return gear;
+    }
+    if (id == 2) {
+        return orbits;
+    }
+    if (id == 3) {
+        return lattice;
+    }
+    const auto path = [id](double s) -> Vec3 {
+        const double t = s * 6.283185307179586;
+        if (id == 0) {
+            return {.245 * (std::sin(t) + 2 * std::sin(2 * t)),
+                    .245 * (std::cos(t) - 2 * std::cos(2 * t)), -.245 * std::sin(3 * t)};
+        }
+        return {.54 * std::cos(4 * t), 1.45 * (s - .5), .54 * std::sin(4 * t)};
+    };
+    std::vector<Primitive> edges;
+    auto a = path(0);
+    for (int i = 1; i <= 192; ++i) {
+        auto b = path(i / 192.);
+        // Keep the same polyline across native and browser libm implementations.
+        for (int j = 0; j < 3; ++j) {
+            b[j] = std::round(b[j] * 1e9) * 1e-9;
+        }
+        edges.push_back({a, b, b});
+        a = b;
+    }
+    return Geometry(std::move(edges), id == 0 ? .156 : .088);
+}
+} // namespace live

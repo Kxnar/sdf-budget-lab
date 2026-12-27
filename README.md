@@ -1,13 +1,10 @@
 # SDF Budget Lab
 
-How should you spend 32 KiB to preserve a thin 3D shape?
+A C++17 solver chooses where to store detail in a 3D signed distance field under a memory budget.
 
-A C++17 solver decides where to add detail and how many bits to spend per sample.
-Python experiments measure average error, tail risk and CPU query time.
+[![Trefoil knot coloured by the bytes spent in each region](docs/ray-view.png)](https://kxnar.github.io/sdf-budget-lab/)
 
-![SDF Budget Lab 3D explorer](docs/ray-view.png)
-
-[Open the field explorer](https://kxnar.github.io/sdf-budget-lab/)
+[Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/)
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
