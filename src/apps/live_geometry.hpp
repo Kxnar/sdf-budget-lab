@@ -23,14 +23,34 @@ struct Primitive {
         if (curve) {
             return segment_squared(p, a, b);
         }
-        const Vec3 n = cross(b - a, c - a);
-        if (dot(cross(b - a, p - a), n) >= 0 && dot(cross(c - b, p - b), n) >= 0 &&
-            dot(cross(a - c, p - c), n) >= 0) {
-            const double h = dot(p - a, n);
-            return h * h / squared(n);
+        // Find which corner, edge or side of the triangle is nearest (Ericson,
+        // Real-Time Collision Detection, section 5.1.5).
+        const Vec3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+        const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+        if (d1 <= 0 && d2 <= 0) {
+            return squared(ap);
         }
-        return std::min(
-            {segment_squared(p, a, b), segment_squared(p, b, c), segment_squared(p, c, a)});
+        const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+        if (d3 >= 0 && d4 <= d3) {
+            return squared(bp);
+        }
+        if (d1 * d4 <= d3 * d2 && d1 >= 0 && d3 <= 0) {
+            return squared(ap - ab * (d1 / (d1 - d3)));
+        }
+        const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) {
+            return squared(cp);
+        }
+        if (d5 * d2 <= d1 * d6 && d2 >= 0 && d6 <= 0) {
+            return squared(ap - ac * (d2 / (d2 - d6)));
+        }
+        const double u = d4 - d3, v = d5 - d6;
+        if (d3 * d6 <= d5 * d4 && u >= 0 && v >= 0) {
+            return squared(bp - (c - b) * (u / (u + v)));
+        }
+        const Vec3 n = cross(ab, ac);
+        const double h = dot(ap, n);
+        return h * h / squared(n);
     }
 
     // Half-open edges in projection give one crossing on shared edges.

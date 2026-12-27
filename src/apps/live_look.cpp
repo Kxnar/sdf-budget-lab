@@ -2,7 +2,6 @@
 // grid and a fine sampling of the source, with the measurements for each.
 // Arguments: folder, object number (7 is the ring moved half a grid step), KiB...
 #include "live_scene.hpp"
-#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -22,11 +21,6 @@ Shape moved(double dz) {
         p = p + shift;
     }
     return s;
-}
-
-double seconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
 }
 
 // Separate pieces of the surface on a 129 cubed lattice. Hollow bubbles count too.
@@ -63,12 +57,12 @@ std::string jumps(const Distance& f, const Samples& near) {
 }
 
 template <class Field>
-void describe(std::ostream& out, const Scene& scene, const Field& f, std::size_t bytes) {
-    const auto m = scene.measure(f);
+void describe(std::ostream& out, const Probes& probes, const char* name, const Field& f) {
+    const auto m = probes.measure(f);
     const Distance query = [&](Vec3 p) { return f.query(p); };
-    out << "{\"bytes\":" << bytes << ",\"kept\":" << m.inside << ",\"near\":" << m.near
-        << ",\"volume\":" << m.volume << ",\"pieces\":" << pieces(query)
-        << ",\"jumps\":" << jumps(query, scene.near) << "}";
+    out << ",\"" << name << "\":{\"bytes\":" << f.payload().size() << ",\"kept\":" << m.inside
+        << ",\"near\":" << m.near << ",\"volume\":" << m.volume << ",\"pieces\":" << pieces(query)
+        << ",\"jumps\":" << jumps(query, probes.near) << "}";
 }
 
 void write(const std::string& path, const void* data, std::size_t size) {
@@ -82,46 +76,35 @@ int main(int argc, char** argv) {
     const unsigned id = std::stoul(argv[2]);
     const std::string base = std::string(argv[1]) + "/" + argv[2];
     // Half of one step of the 8 KiB grid, which has 20 samples per side.
-    Shape source = id == moved_ring ? moved(1. / 19) : shape(id);
-    double start = seconds();
-    Scene scene(source, id == moved_ring ? ring_id : id);
+    const Scene scene(id == moved_ring ? moved(1. / 19) : shape(id),
+                      id == moved_ring ? ring_id : id);
+    const auto& probes = scene.probes;
     std::ostringstream out;
-    out << "{\"id\":" << id << ",\"total\":" << scene.centres.size()
-        << ",\"pieces\":" << pieces(scene.reference) << ",\"fit\":" << seconds() - start;
+    out << "{\"id\":" << id << ",\"total\":" << probes.centres.size()
+        << ",\"pieces\":" << pieces(probes.reference);
     std::vector<float> fine;
     for (std::size_t i = 0; i < fine_side * fine_side * fine_side; ++i) {
         const auto at = [](std::size_t k) { return 2. * k / (fine_side - 1) - 1; };
-        fine.push_back(scene.reference(
+        fine.push_back(probes.reference(
             {at(i % fine_side), at(i / fine_side % fine_side), at(i / fine_side / fine_side)}));
     }
     write(base + ".fine", fine.data(), 4 * fine.size());
     for (int i = 3; i < argc; ++i) {
         const auto cap = std::stoul(argv[i]) * 1024;
         const auto key = base + "-" + argv[i];
-        start = seconds();
-        scene.field->allocate(cap);
-        const double solve = seconds() - start;
-        scene.uniform(cap);
-        const auto side = scene.grid->resolution();
-        const ByteGrid fitted(fit_brick_samples(scene.reference, {}, side - 1), side);
-        write(key + ".brick", scene.field->data(), scene.field->size());
-        write(key + ".grid", scene.grid->data().data(), scene.grid->data().size());
-        write(key + ".fitted", fitted.data().data(), fitted.data().size());
-        std::vector<double> rows;
-        for (const auto* set : {&scene.volume, &scene.near}) {
-            for (const auto& s : *set) {
-                rows.insert(rows.end(), {s.point.x, s.point.y, s.point.z,
-                                         scene.field->query(s.point), fitted.query(s.point)});
-            }
-        }
-        write(key + ".points", rows.data(), 8 * rows.size());
-        out << ",\"" << argv[i] << "\":{\"side\":" << side << ",\"solve\":" << solve
-            << ",\"leaves\":" << scene.field->cells() << ",\"brick\":";
-        describe(out, scene, *scene.field, scene.field->size());
-        out << ",\"grid\":";
-        describe(out, scene, *scene.grid, scene.grid->data().size());
-        out << ",\"fitted\":";
-        describe(out, scene, fitted, fitted.data().size());
+        const auto solution = scene.solve(cap);
+        const auto plain = ByteGrid::plain(probes.reference, cap);
+        const auto save = [&](const char* extension, const std::vector<unsigned char>& bytes) {
+            write(key + extension, bytes.data(), bytes.size());
+        };
+        save(".brick", solution.field.payload());
+        save(".grid", plain.payload());
+        save(".fitted", solution.grid.payload());
+        out << ",\"" << argv[i] << "\":{\"side\":" << plain.resolution()
+            << ",\"leaves\":" << leaf_count(solution.field);
+        describe(out, probes, "brick", solution.field);
+        describe(out, probes, "grid", plain);
+        describe(out, probes, "fitted", solution.grid);
         out << "}";
     }
     out << "}\n";

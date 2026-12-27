@@ -162,11 +162,13 @@ class Scene {
     static Codec fit(const Shape& shape, unsigned id, const Progress& progress) {
         progress(0);
         // The settings of the brick study: half of the points lie near the
-        // surface with noise 0.02. Only the seed depends on the object.
+        // surface with noise 0.02. The seed depends on the object, and a mesh gets the
+        // quick setting because it is fitted in the browser.
         const auto training =
             training_points(shape.distance, shape.surface, Codec::training_count, 912711 + id, .02);
         progress(.1);
-        return Codec(shape.distance, training, [&](double done) { progress(.1 + .9 * done); });
+        return Codec(shape.distance, training, id == mesh_id,
+                     [&](double done) { progress(.1 + .9 * done); });
     }
 
     template <class Field>

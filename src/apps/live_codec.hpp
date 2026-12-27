@@ -25,10 +25,14 @@ class Codec {
     Distance source;
     BrickTree tree;
 
-    static BrickTree fit(const Distance& source, const Samples& training,
+    static BrickTree fit(const Distance& source, const Samples& training, bool quick,
                          const Progress& progress) {
-        // About 27 million calls for the default candidates.
-        constexpr double calls = 27e6;
+        BrickOptions options;
+        if (quick) {
+            options.parents_per_level = 1024;
+        }
+        // The distance queries that the candidates need, for the progress bar.
+        const double calls = 3.4e6 + 18688. * options.parents_per_level;
         unsigned done = 0;
         const Distance counted = [&](Vec3 p) {
             if (++done % 262144 == 0) {
@@ -36,15 +40,16 @@ class Codec {
             }
             return source(p);
         };
-        return BrickTree(counted, training);
+        return BrickTree(counted, training, options);
     }
 
   public:
     static constexpr unsigned training_count = 131072;
 
-    // The slow part, once per object.
-    Codec(const Distance& f, const Samples& training, const Progress& progress)
-        : source(f), tree(fit(f, training, progress)) {}
+    // The slow part, once per object. The quick setting is for fitting in a browser.
+    // It splits 1,024 cells per level instead of the study's 4,096.
+    Codec(const Distance& f, const Samples& training, bool quick, const Progress& progress)
+        : source(f), tree(fit(f, training, quick, progress)) {}
 
     // Once per budget. Goes through the payload, so queries use only the stored bytes.
     StoredField allocate(std::size_t bytes) const {
