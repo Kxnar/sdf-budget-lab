@@ -146,8 +146,8 @@
                             </tr>
                             <!-- Waiting for the cubic grid baseline from the brick study. -->
                             <tr data-source="built-in">
-                                <th scope="row">The same, with a smoother reading of the grid</th>
-                                <td data-value="adaptive.near" data-measure="smooth">—</td>
+                                <th scope="row">8-bit grid, smoother reading</th>
+                                <td></td>
                                 <td data-value="grid.smooth" data-measure="smooth">—</td>
                             </tr>
                             <tr>
@@ -173,6 +173,10 @@
                     <p>
                         Both get the same limit and the same least-squares fit. Lower error is
                         better.
+                        <span data-source="built-in"
+                            >The smoother reading is the error near the surface of a grid fitted
+                            again for Catmull-Rom interpolation.</span
+                        >
                         <span data-thin-only
                             >The last two rows also depend on how the grid is read. Here it is read
                             with trilinear interpolation, which is the usual way.</span
@@ -267,7 +271,8 @@
                     <input id="file" type="file" accept=".obj,.stl" hidden />
                     <p>
                         Your mesh stays on this device. Nothing is uploaded. Fitting takes about 10
-                        seconds for a mesh with 1,000 triangles, and longer for larger ones.
+                        seconds for a mesh with 1,000 triangles and about 30 seconds for one with
+                        20,000.
                     </p>
                     <p id="error" role="alert" hidden></p>
                 </section>

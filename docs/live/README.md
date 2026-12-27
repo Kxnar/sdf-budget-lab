@@ -117,6 +117,10 @@ curve lies between its lowest and highest coefficient. A piece whose coefficient
 positive has no crossing, and any other is halved until the answer is certain. Rays
 skip the parts of the index where every brick in reach is positive.
 
+This costs more than drawing the grid. On a laptop's integrated Radeon graphics, a full frame
+of the solver's field at 1562 by 1000 pixels took 55 to 95 ms, and the grid's 11 to 17 ms.
+While something is dragged the page draws 438 by 280 pixels, which took 15 to 22 ms.
+
 Normals average the field over 0.034 units. Sharp edges can look uneven and loose
 fragments can remain. They are in the stored field and are drawn as they are.
 
