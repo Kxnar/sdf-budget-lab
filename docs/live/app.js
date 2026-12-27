@@ -1,230 +1,239 @@
+// Connects the page to the engine and the renderer. Text goes into elements with
+// a data-value attribute and state goes into data and aria attributes. README.md
+// lists them. Nothing here depends on class names, layout or colours.
+import { createEngine } from "./engine.js";
 import { renderer } from "./render.js";
+import { values, winners } from "./describe.js";
+import { objects, imported, opening, steps, budgetAt, stepAt } from "./objects.js";
 
 const $ = (id) => document.getElementById(id);
-const canvas = document.querySelector("canvas");
+const all = (selector) => [...document.querySelectorAll(selector)];
+const root = document.documentElement;
+const canvas = $("canvas");
 const slider = $("budget");
-const objects = [...$("objects").children];
-const modes = [...$("modes").children];
-const defaults = [
-    [-0.13, 0.16, 1.94, -0.085],
-    [0.42, 0.48, 2.03, 0],
-    [0.56, 0.65, 1.99, 0],
-    [-0.59, 0.47, 2.3, 0],
-    [0.3, 0.34, 2.13, 0],
-    [0.42, 0.34, 2.55, 0],
-];
-const view = { mode: 0, divider: 0.5 };
-let gpu, worker, frame, timer, rotating, fittedFile;
-let current = null,
-    pending = null,
-    requested = null;
-let model = { id: 0, name: objects[0].title };
+const camera = { yaw: 0, tilt: 0, zoom: 2, shift: 0, divider: 0.5, view: opening.view };
 
-function reset() {
-    [view.yaw, view.tilt, view.zoom, view.shift] = defaults[current?.id ?? model.id];
-    paint();
-}
+let gpu, engine, frame, settle, rotating;
+let model = objects[opening.object];
+let shown = null; // { result, model, fitMs } for the field on screen.
 
-function paint(quick = false) {
-    if (!current) return;
-    clearTimeout(timer);
+const setState = (state) => {
+    root.dataset.state = state;
+    $("stage").setAttribute("aria-busy", String(state === "fitting" || state === "updating"));
+};
+
+// Drawing
+
+function draw(quick = false) {
+    if (!shown) return;
+    clearTimeout(settle);
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => gpu.draw(view, quick));
-    if (quick) timer = setTimeout(() => paint(), 200);
+    frame = requestAnimationFrame(() => gpu.draw(camera, quick));
+    if (quick) settle = setTimeout(draw, 200);
 }
+
+function resetCamera() {
+    [camera.yaw, camera.tilt, camera.zoom, camera.shift] = (shown?.model ?? model).camera;
+    draw();
+}
+
+function setView(view) {
+    camera.view = root.dataset.view = view;
+    for (const el of all("button[data-view]")) {
+        el.setAttribute("aria-pressed", String(el.dataset.view === view));
+    }
+    $("legend").hidden = view !== "cost";
+    $("split").hidden = view !== "compare";
+    draw();
+}
+
+// Solving
 
 function solve() {
-    // Six octaves, each with sixteen distinct keyboard stops.
-    const step = slider.valueAsNumber;
-    const budget = (16 + (step % 16)) * 256 * 2 ** Math.floor(step / 16);
-    const label = String(budget / 1024);
-    $("amount").textContent = label;
-    slider.setAttribute("aria-valuetext", label + " KiB");
-    slider.style.setProperty("--pct", (slider.valueAsNumber / 96) * 100 + "%");
-    clearTimeout(timer);
-    pending = { ...model, budget };
-    $("stage").setAttribute("aria-busy", "true");
-    if (current && current.budget > budget) {
-        for (const el of document.querySelectorAll("td,#time")) el.textContent = "—";
+    const budget = budgetAt(slider.valueAsNumber);
+    for (const el of all('[data-value="budget"]')) el.textContent = budget / 1024;
+    slider.setAttribute("aria-valuetext", budget / 1024 + " KiB");
+    slider.style.setProperty("--filled", (100 * slider.valueAsNumber) / steps + "%");
+    if (root.dataset.state !== "fitting") setState("updating");
+    engine?.request(model, budget);
+}
+
+function markObject(chosen) {
+    for (const el of all("[data-object]")) {
+        el.setAttribute("aria-pressed", String(objects[el.dataset.object] === chosen));
     }
-    dispatch();
 }
 
-function dispatch() {
-    if (!worker || !pending || requested) return;
-    requested = pending;
-    pending = null;
-    const { id, budget, file } = requested;
-    worker.postMessage({ id, budget, file: file === fittedFile ? undefined : file });
-}
-
-function result({ data }) {
-    const done = requested;
-    requested = null;
-    if (data.error && done.id === model.id && done.file === model.file) {
-        if (!done.file || done.file === fittedFile) return fallback(data.error);
-        $("error").textContent = data.error;
-        $("error").hidden = false;
-        $("status").hidden = true;
-        model = current?.model ?? { id: 0, name: objects[0].title };
-        solve();
-    } else if (!data.error) {
-        fittedFile = done.file;
-        if (data.id === model.id && model.file === done.file) {
-            const changed = model !== current?.model;
-            current = { ...data, model };
-            gpu.upload(data);
-            if (changed) reset();
-            $("status").hidden = true;
-            $("name").textContent = model.name;
-            $("leaves").textContent = data.leaves.toLocaleString("en-US") + " cells";
-            objects.forEach((el, i) => el.setAttribute("aria-pressed", i === model.id));
-            if (!pending || pending.budget >= data.budget) {
-                $("packed").textContent = data.field.byteLength.toLocaleString("en-US");
-                $("grid").textContent = data.grid.byteLength.toLocaleString("en-US");
-                $("adaptiveError").textContent = data.errors[0].toFixed(5);
-                $("uniformError").textContent = data.errors[1].toFixed(5);
-                $("time").textContent = data.ms
-                    ? data.ms.toFixed(1) + " ms"
-                    : "Below timer resolution";
-            }
-            paint(!changed);
-        }
-    }
-    dispatch();
-    $("stage").setAttribute("aria-busy", String(!!requested));
-}
-
-function change(id, name, file) {
-    model = { id, name, file };
+function choose(next) {
+    if (next === model) return;
+    model = next;
     $("error").hidden = true;
-    $("status").hidden = false;
-    $("status").textContent = file
-        ? "Checking and fitting mesh…"
-        : "Fitting " + name.toLowerCase() + "…";
+    markObject(next);
+    // Reading a file comes before the first progress message.
+    if (next.file) progress(0, next);
     solve();
 }
 
-objects.forEach((el, i) => {
-    el.onclick = () => {
-        if (model.id !== i) change(i, el.title);
-    };
-});
-modes.forEach((el, i) => {
-    el.onclick = () => {
-        modes.forEach((other) => other.setAttribute("aria-pressed", el === other));
-        view.mode = i;
-        $("legend").hidden = i !== 1;
-        $("split").hidden = i !== 2;
-        paint();
-    };
-});
-slider.oninput = solve;
-$("reset").onclick = reset;
+function progress(done, { name }) {
+    if (root.dataset.state !== "fitting") {
+        setState("fitting");
+        for (const el of all("[data-value]:not([data-value=budget])")) el.textContent = "—";
+        for (const el of all("[data-winner]")) el.dataset.winner = "tie";
+    }
+    $("progress").value = done;
+    $("progressText").textContent = `Fitting ${name}… ${Math.round(100 * done)}%`;
+}
+
+function show(result, from, latest) {
+    const changed = shown?.model !== from;
+    shown = { result, model: from, fitMs: result.fitMs || shown?.fitMs || 0 };
+    gpu.upload(result);
+    for (const [name, text] of Object.entries(values(result, from, shown.fitMs))) {
+        for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
+    }
+    const ahead = winners(result);
+    for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
+    // An import has no known thin parts, so hide what counts them.
+    for (const el of all("[data-thin-only]")) el.hidden = !result.total;
+    setState(latest ? "ready" : "updating");
+    if (changed) resetCamera();
+    else draw(true);
+}
+
+function reject(message) {
+    $("error").textContent = message;
+    $("error").hidden = false;
+    model = shown?.model ?? objects[opening.object];
+    markObject(model);
+    solve();
+}
+
+function unsupported(reason) {
+    if (reason instanceof Error) console.error(reason);
+    clearTimeout(settle);
+    cancelAnimationFrame(frame);
+    engine?.stop();
+    engine = shown = null;
+    setState("unsupported");
+    $("fallback").hidden = false;
+    for (const el of all("input,button")) el.disabled = true;
+}
+
+// Input
 
 function moveDivider(value) {
-    const pct = Math.min(100, Math.max(0, Math.round(value)));
-    view.divider = pct / 100;
-    $("divider").style.left = pct + "%";
-    $("divider").setAttribute("aria-valuenow", pct);
-    paint(true);
+    const percent = Math.min(100, Math.max(0, Math.round(value)));
+    camera.divider = percent / 100;
+    $("split").style.setProperty("--divider", percent + "%");
+    $("divider").setAttribute("aria-valuenow", percent);
+    draw(true);
 }
-function slide(e) {
-    const rect = canvas.getBoundingClientRect();
-    moveDivider((100 * (e.clientX - rect.left)) / rect.width);
+
+function slideDivider(event) {
+    const box = canvas.getBoundingClientRect();
+    moveDivider((100 * (event.clientX - box.left)) / box.width);
 }
-$("divider").onpointerdown = (e) => {
-    $("divider").setPointerCapture(e.pointerId);
-    slide(e);
-};
-$("divider").onpointermove = (e) => {
-    if ($("divider").hasPointerCapture(e.pointerId)) slide(e);
-};
-$("divider").onkeydown = (e) => {
-    const pct = 100 * view.divider;
-    const keys = { ArrowLeft: pct - 2, ArrowRight: pct + 2, Home: 0, End: 100 };
-    if (Object.hasOwn(keys, e.key)) {
-        e.preventDefault();
-        moveDivider(keys[e.key]);
-    }
-};
 
 function rotate(dx, dy) {
-    view.yaw += dx;
-    view.tilt += dy;
-    view.shift *= Math.exp(-2 * Math.hypot(dx, dy));
-    paint(true);
+    camera.yaw += dx;
+    camera.tilt += dy;
+    camera.shift *= Math.exp(-2 * Math.hypot(dx, dy));
+    draw(true);
 }
-canvas.onpointerdown = (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    rotating = e;
-};
-canvas.onpointermove = (e) => {
-    if (rotating?.pointerId !== e.pointerId) return;
-    rotate((rotating.clientX - e.clientX) * 0.009, (e.clientY - rotating.clientY) * 0.009);
-    rotating = e;
-};
-canvas.onlostpointercapture = () => {
-    rotating = null;
-};
-canvas.onkeydown = (e) => {
-    const step = e.shiftKey ? 0.4 : 0.1;
-    const keys = {
-        ArrowLeft: [step, 0],
-        ArrowRight: [-step, 0],
-        ArrowUp: [0, -step],
-        ArrowDown: [0, step],
+
+function onKeys(element, keys) {
+    element.addEventListener("keydown", (event) => {
+        const action = keys(event)[event.key];
+        if (!action) return;
+        event.preventDefault();
+        action();
+    });
+}
+
+function listen() {
+    slider.oninput = solve;
+    $("reset").onclick = resetCamera;
+    for (const el of all("[data-object]")) el.onclick = () => choose(objects[el.dataset.object]);
+    for (const el of all("button[data-view]")) el.onclick = () => setView(el.dataset.view);
+
+    const divider = $("divider");
+    divider.onpointerdown = (event) => {
+        divider.setPointerCapture(event.pointerId);
+        slideDivider(event);
     };
-    if (Object.hasOwn(keys, e.key)) {
-        e.preventDefault();
-        rotate(...keys[e.key]);
-    } else if (e.key === "Home") {
-        e.preventDefault();
-        reset();
-    }
-};
+    divider.onpointermove = (event) => {
+        if (divider.hasPointerCapture(event.pointerId)) slideDivider(event);
+    };
+    onKeys(divider, () => ({
+        ArrowLeft: () => moveDivider(100 * camera.divider - 2),
+        ArrowRight: () => moveDivider(100 * camera.divider + 2),
+        Home: () => moveDivider(0),
+        End: () => moveDivider(100),
+    }));
 
-function openMesh(file) {
-    if (file && worker)
-        change(5, file.name.length > 28 ? file.name.slice(0, 24) + "…" : file.name, file);
-}
-$("upload").onclick = () => $("file").click();
-$("file").onchange = (e) => {
-    openMesh(e.target.files[0]);
-    e.target.value = "";
-};
-window.ondragover = (e) => {
-    e.preventDefault();
-    document.body.classList.add("dropping");
-};
-window.ondragleave = () => document.body.classList.remove("dropping");
-window.ondrop = (e) => {
-    e.preventDefault();
-    document.body.classList.remove("dropping");
-    openMesh(e.dataTransfer.files[0]);
-};
+    canvas.onpointerdown = (event) => {
+        canvas.setPointerCapture(event.pointerId);
+        rotating = event;
+    };
+    canvas.onpointermove = (event) => {
+        if (rotating?.pointerId !== event.pointerId) return;
+        rotate(
+            (rotating.clientX - event.clientX) * 0.009,
+            (event.clientY - rotating.clientY) * 0.009,
+        );
+        rotating = event;
+    };
+    canvas.onlostpointercapture = () => {
+        rotating = null;
+    };
+    onKeys(canvas, ({ shiftKey }) => {
+        const step = shiftKey ? 0.4 : 0.1;
+        return {
+            ArrowLeft: () => rotate(step, 0),
+            ArrowRight: () => rotate(-step, 0),
+            ArrowUp: () => rotate(0, -step),
+            ArrowDown: () => rotate(0, step),
+            Home: resetCamera,
+        };
+    });
 
-function fallback(e) {
-    if (e) console.error(e);
-    clearTimeout(timer);
-    cancelAnimationFrame(frame);
-    current = null;
-    worker?.terminate();
-    worker = null;
-    $("status").hidden = true;
-    $("fallback").hidden = false;
-    $("stage").setAttribute("aria-busy", "false");
-    for (const el of document.querySelectorAll("input,button")) el.disabled = true;
+    const open = (file) => file && engine && choose(imported(file));
+    $("upload").onclick = () => $("file").click();
+    $("file").onchange = (event) => {
+        open(event.target.files[0]);
+        event.target.value = "";
+    };
+    window.ondragover = (event) => {
+        event.preventDefault();
+        root.dataset.dropping = "";
+    };
+    window.ondragleave = () => delete root.dataset.dropping;
+    window.ondrop = (event) => {
+        event.preventDefault();
+        delete root.dataset.dropping;
+        open(event.dataTransfer.files[0]);
+    };
 }
 
 async function start() {
-    if (!window.WebAssembly || !window.Worker) return fallback();
-    gpu = await renderer(canvas);
-    canvas.addEventListener("webglcontextlost", fallback);
-    new ResizeObserver(() => paint()).observe(canvas);
-    worker = new Worker("worker.js");
-    worker.onmessage = result;
-    worker.onerror = fallback;
+    if (!window.WebAssembly || !window.Worker) return unsupported();
+    slider.max = steps;
+    slider.value = stepAt(opening.budget);
+    markObject(model);
+    progress(0, model);
+    listen();
+    // Start fitting at once. The shaders compile in the meantime.
+    const drawing = renderer(canvas);
+    engine = createEngine({
+        onprogress: progress,
+        onreject: reject,
+        onfail: unsupported,
+        onresult: (...result) => drawing.then(() => show(...result)),
+    });
     solve();
+    gpu = await drawing;
+    canvas.addEventListener("webglcontextlost", unsupported);
+    new ResizeObserver(() => draw()).observe(canvas);
+    setView(opening.view);
 }
-start().catch(fallback);
+start().catch(unsupported);

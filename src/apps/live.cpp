@@ -2,52 +2,82 @@
 #include <emscripten.h>
 #define LIVE_API extern "C" EMSCRIPTEN_KEEPALIVE
 
-namespace live {
-std::unique_ptr<Scene> scene;
+// Runs in the worker, so the page hears about a long fit while it is running.
+EM_JS(void, report_progress, (double done), { postMessage({type : "progress", done}); });
+
+namespace {
+// Built-in objects stay fitted after their first use, as does the last import.
+std::map<unsigned, std::unique_ptr<live::Scene>> scenes;
+live::Scene* scene = nullptr;
 std::string error;
-} // namespace live
+live::Measures measures[2];
+} // namespace
 
 LIVE_API const char* fit_scene(unsigned id, const double* input, unsigned count) {
     try {
-        live::scene =
-            std::make_unique<live::Scene>(input ? live::mesh(input, count) : live::shape(id));
+        auto& slot = scenes[id];
+        if (!slot || input) {
+            // Assigned only on success. A rejected mesh leaves the last one in place.
+            slot = std::make_unique<live::Scene>(input ? live::mesh(input, count) : live::shape(id),
+                                                 id, report_progress);
+        }
+        scene = slot.get();
         return nullptr;
     } catch (const std::exception& e) {
-        live::error = e.what();
-        return live::error.c_str();
+        error = e.what();
+        return error.c_str();
     }
 }
 
 LIVE_API void allocate_field(unsigned bytes) {
-    live::scene->allocate(bytes);
+    scene->allocate(bytes);
 }
 
 LIVE_API void build_grid(unsigned bytes) {
-    live::scene->uniform(bytes);
+    scene->uniform(bytes);
+}
+
+LIVE_API int prepare_grid() {
+    return scene && scene->prepare_grid();
 }
 
 LIVE_API const unsigned char* field_data() {
-    return live::scene->field->data();
+    return scene->field->data();
 }
 
 LIVE_API unsigned field_size() {
-    return live::scene->field->payload_bytes();
+    return scene->field->payload_bytes();
 }
 
-LIVE_API const float* grid_data() {
-    return live::scene->grid->data();
+LIVE_API const unsigned char* grid_data() {
+    return scene->grid->data().data();
 }
 
-LIVE_API unsigned resolution() {
-    return live::scene->grid->resolution();
+LIVE_API unsigned grid_size() {
+    return scene->grid->data().size();
 }
 
-LIVE_API double mean_error(int uniform) {
-    const auto& s = *live::scene;
-    double sum = 0;
-    for (const auto& sample : s.probes) {
-        const auto v = uniform ? s.grid->query(sample.point) : s.field->query(sample.point);
-        sum += std::abs(v - sample.distance);
-    }
-    return sum / s.probes.size();
+LIVE_API unsigned grid_side() {
+    return scene->grid->resolution();
+}
+
+LIVE_API unsigned centre_count() {
+    return scene->centres.size();
+}
+
+LIVE_API void measure() {
+    measures[0] = scene->measure(*scene->field);
+    measures[1] = scene->measure(*scene->grid);
+}
+
+LIVE_API double volume_error(int grid) {
+    return measures[grid].volume;
+}
+
+LIVE_API double near_error(int grid) {
+    return measures[grid].near;
+}
+
+LIVE_API unsigned centres_inside(int grid) {
+    return measures[grid].inside;
 }

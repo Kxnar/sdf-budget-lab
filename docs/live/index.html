@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-state="fitting" data-view="compare">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>SDF Budget Lab · Live allocator</title>
         <meta
             name="description"
-            content="Drag a memory budget to rebuild a 3D signed distance field in C++ and WebAssembly."
+            content="Drag a memory budget and compare a C++ octree solver with a plain grid of the same size."
         />
         <link rel="stylesheet" href="style.css" />
         <script type="module" src="app.js"></script>
@@ -33,37 +33,38 @@
         <main>
             <section id="stage" aria-label="3D object" aria-busy="true">
                 <canvas
+                    id="canvas"
                     tabindex="0"
-                    aria-label="Rotate the field with the arrow keys. Home resets the view."
+                    aria-label="Rotate the object with the arrow keys. Home resets the view."
                 ></canvas>
-                <div id="modes" role="group" aria-label="View">
-                    <button aria-pressed="true">
-                        <svg viewBox="0 0 20 20">
-                            <circle cx="10" cy="10" r="7.5" />
-                            <path d="M5 10a5 5 0 0 1 5-5" />
-                        </svg>
-                        Surface
-                    </button>
-                    <button aria-pressed="false">
-                        <svg viewBox="0 0 20 20">
-                            <path d="M2 2h16v16H2ZM2 10h16M10 2v16M14 2v8M10 6h8" />
-                        </svg>
-                        Cell cost
-                    </button>
-                    <button aria-pressed="false">
+                <div id="views" role="group" aria-label="View">
+                    <button data-view="compare" aria-pressed="true">
                         <svg viewBox="0 0 20 20">
                             <path d="M10 1v18 M7 4H2v12h5 M13 4h5v12h-5" />
                         </svg>
                         Compare
                     </button>
+                    <button data-view="surface" aria-pressed="false">
+                        <svg viewBox="0 0 20 20">
+                            <circle cx="10" cy="10" r="7.5" />
+                            <path d="M5 10a5 5 0 0 1 5-5" />
+                        </svg>
+                        Solver only
+                    </button>
+                    <button data-view="cost" aria-pressed="false">
+                        <svg viewBox="0 0 20 20">
+                            <path d="M2 2h16v16H2ZM2 10h16M10 2v16M14 2v8M10 6h8" />
+                        </svg>
+                        Cell cost
+                    </button>
                 </div>
-                <div id="split" hidden>
-                    <span>Adaptive</span><span>Uniform grid</span>
+                <div id="split">
+                    <span>Solver</span><span>Plain grid</span>
                     <div
                         id="divider"
                         role="slider"
                         tabindex="0"
-                        aria-label="Adaptive share of the view"
+                        aria-label="Solver share of the view"
                         aria-valuemin="0"
                         aria-valuemax="100"
                         aria-valuenow="50"
@@ -79,13 +80,16 @@
                     <span><i></i>884+</span>
                 </div>
                 <div id="caption">
-                    <strong id="name">Trefoil knot</strong>
-                    <span id="hint"><span id="leaves"></span> · Drag to rotate</span>
+                    <strong data-value="name">—</strong>
+                    <span>Drag to rotate</span>
                 </div>
                 <button id="reset" aria-label="Reset rotation" title="Reset rotation">
                     <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" /></svg>
                 </button>
-                <p id="status" role="status">Fitting the trefoil…</p>
+                <div id="fitting">
+                    <label id="progressText" for="progress">Fitting Thin ring…</label>
+                    <progress id="progress" max="1" value="0"></progress>
+                </div>
                 <p id="fallback" hidden>
                     This view needs WebGL 2, WebAssembly and a worker.
                     <a href="explorer/">Open the saved fields and slices</a>.
@@ -94,77 +98,73 @@
             </section>
 
             <aside>
-                <section class="budget">
+                <section id="result">
+                    <h2 data-value="headline" aria-live="polite">—</h2>
+                    <p data-value="errors">—</p>
+                </section>
+                <section id="control">
                     <label for="budget">Memory budget</label>
-                    <output for="budget"><span id="amount">32</span> KiB</output>
+                    <output for="budget"><span data-value="budget">8</span> KiB</output>
                     <input
                         id="budget"
                         type="range"
                         min="0"
-                        max="96"
-                        value="48"
-                        aria-valuetext="32 KiB"
+                        max="80"
+                        value="16"
+                        aria-valuetext="8 KiB"
                     />
-                    <div class="ticks" aria-hidden="true">
-                        <span>4</span><span>8</span><span>16</span><span>32</span> <span>64</span
-                        ><span>128</span><span>256</span>
+                    <div id="ticks" aria-hidden="true">
+                        <span>4</span><span>8</span><span>16</span><span>32</span><span>64</span
+                        ><span>128</span>
                     </div>
-                    <p>
-                        Drag to rebuild the shape. The C++ solver splits cells where extra samples
-                        reduce fitting error most.
-                    </p>
                 </section>
-                <section class="numbers" aria-label="Measured results">
+                <section id="numbers" aria-label="Measured results">
                     <table>
                         <thead>
                             <tr>
-                                <th>Field</th>
-                                <th>Bytes</th>
-                                <th>Mean error</th>
+                                <td></td>
+                                <th scope="col">Solver</th>
+                                <th scope="col">Plain grid</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
-                                <th>Adaptive</th>
-                                <td id="packed">—</td>
-                                <td id="adaptiveError">—</td>
+                                <th scope="row">Bytes</th>
+                                <td data-value="adaptive.bytes">—</td>
+                                <td data-value="grid.bytes">—</td>
+                            </tr>
+                            <tr data-thin-only>
+                                <th scope="row">Thin parts kept</th>
+                                <td data-value="adaptive.kept" data-measure="kept">—</td>
+                                <td data-value="grid.kept" data-measure="kept">—</td>
                             </tr>
                             <tr>
-                                <th>Uniform grid</th>
-                                <td id="grid">—</td>
-                                <td id="uniformError">—</td>
+                                <th scope="row">Error near the surface</th>
+                                <td data-value="adaptive.near" data-measure="near">—</td>
+                                <td data-value="grid.near" data-measure="near">—</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Error over the whole volume</th>
+                                <td data-value="adaptive.volume" data-measure="volume">—</td>
+                                <td data-value="grid.volume" data-measure="volume">—</td>
                             </tr>
                         </tbody>
                     </table>
-                    <div class="timing">
-                        <span>Allocation + packing</span><strong id="time">—</strong>
-                    </div>
                     <p>
-                        Mean absolute error at 4,096 shared points across the volume. Lower is
-                        better.
+                        Both get the same limit. Lower error is better.
+                        <span data-thin-only>Thin parts are counted at points along their centre lines.</span>
                     </p>
                 </section>
-                <section class="objects">
+                <section id="objects">
                     <h2>Object</h2>
-                    <div role="group" aria-label="Choose a shape" id="objects">
-                        <button aria-pressed="true" title="Trefoil knot">
+                    <div role="group" aria-label="Choose an object">
+                        <button data-object="ring" aria-pressed="true" title="Thin ring">
                             <svg viewBox="0 0 48 48">
-                                <path
-                                    d="M15 31C5 30 2 20 6 15c5-6 17-1 25 7 8 9 4 19-4 20-9 2-15-7-11-16 5-12 20-18 26-11 6 9-4 18-14 17-13-1-20-11-13-21 5-8 18-5 19 5"
-                                />
+                                <ellipse cx="24" cy="24" rx="21" ry="12" />
                             </svg>
-                            Knot
+                            Ring
                         </button>
-                        <button aria-pressed="false" title="Spur gear">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="M20 4h8l1 5 3 1 5-3 5 6-3 4 1 3 5 1v7l-5 1-1 3 3 5-6 5-4-3-3 1-1 5h-8l-1-5-3-1-4 3-6-5 3-5-1-3-5-1v-7l5-1 1-3-3-4 5-6 5 3 3-1Z"
-                                />
-                                <circle cx="24" cy="24" r="7" />
-                            </svg>
-                            Gear
-                        </button>
-                        <button aria-pressed="false" title="Orbital rings">
+                        <button data-object="orbits" aria-pressed="false" title="Orbital rings">
                             <svg viewBox="0 0 48 48">
                                 <circle cx="24" cy="24" r="5" />
                                 <ellipse
@@ -184,15 +184,7 @@
                             </svg>
                             Orbits
                         </button>
-                        <button aria-pressed="false" title="Drilled cube">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="m24 3 19 10v22L24 45 5 35V13Zm0 42V23L5 13m19 10 19-10M15 8l19 10v22M34 8 15 18v22M5 24l19 10 19-10"
-                                />
-                            </svg>
-                            Cube
-                        </button>
-                        <button aria-pressed="false" title="Coil spring">
+                        <button data-object="spring" aria-pressed="false" title="Coil spring">
                             <svg viewBox="0 0 48 48">
                                 <path
                                     d="M10 12C9 6 36 1 38 8S12 26 10 18 36 5 38 16 12 35 10 26 36 14 38 24 12 43 10 34 36 22 38 32C39 37 22 43 13 43"
@@ -200,7 +192,38 @@
                             </svg>
                             Spring
                         </button>
+                        <button data-object="gear" aria-pressed="false" title="Spur gear">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="M20 4h8l1 5 3 1 5-3 5 6-3 4 1 3 5 1v7l-5 1-1 3 3 5-6 5-4-3-3 1-1 5h-8l-1-5-3-1-4 3-6-5 3-5-1-3-5-1v-7l5-1 1-3-3-4 5-6 5 3 3-1Z"
+                                />
+                                <circle cx="24" cy="24" r="7" />
+                            </svg>
+                            Gear
+                        </button>
+                        <button data-object="cube" aria-pressed="false" title="Drilled cube">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="m24 3 19 10v22L24 45 5 35V13Zm0 42V23L5 13m19 10 19-10M15 8l19 10v22M34 8 15 18v22M5 24l19 10 19-10"
+                                />
+                            </svg>
+                            Cube
+                        </button>
+                        <button data-object="knot" aria-pressed="false" title="Trefoil knot">
+                            <svg viewBox="0 0 48 48">
+                                <path
+                                    d="M15 31C5 30 2 20 6 15c5-6 17-1 25 7 8 9 4 19-4 20-9 2-15-7-11-16 5-12 20-18 26-11 6 9-4 18-14 17-13-1-20-11-13-21 5-8 18-5 19 5"
+                                />
+                            </svg>
+                            Knot
+                        </button>
                     </div>
+                    <p>
+                        The page opens on a thin ring at 8 KiB because thin parts are where the
+                        solver helps. The grid had the lower whole-volume error in all 36 measured
+                        cases. On the knot and the cube it also had the lower near-surface error at
+                        every measured budget.
+                    </p>
                     <button id="upload">
                         <svg viewBox="0 0 20 20">
                             <path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5" />
@@ -217,34 +240,53 @@
             <details>
                 <summary>How it works</summary>
                 <p>
-                    A signed distance field stores distances to a surface. Negative values are
-                    inside. The GPU traces rays through the packed field to find the surface. Thin
-                    parts can vanish and adjoining cells can disagree.
+                    A signed distance field stores the distance to a surface at each point. Negative
+                    values are inside. Both methods here store 8-bit samples and blend between them.
+                    The graphics card reads the packed bytes and draws every point where the value
+                    first drops below zero.
                 </p>
                 <p>
-                    The browser builds a tree of candidate cells once per object. A C++ tree
-                    knapsack solver in WebAssembly chooses which cells to split under the cap. Each
-                    branch takes 4 bytes. Each leaf takes 20, including its eight 8-bit samples. In
-                    Cell cost, lines outline leaves. Colour totals the bytes in each level-three
-                    cell and its descendants, or a coarser leaf.
+                    The solver is C++ compiled to WebAssembly. For each object it builds a tree of
+                    candidate cells and fits each cell from eight points inside it. A tree knapsack
+                    then picks which cells to split under the budget. The tree is fitted once, which
+                    took <span data-value="fit">—</span> on this device. Choosing the cells and
+                    packing them took <span data-value="allocate">—</span> for this budget and gave
+                    <span data-value="adaptive.leaves">—</span> cells. All objects use the same
+                    settings.
                 </p>
                 <p>
-                    Both fields get the same cap. The uniform grid uses the largest cube of 32-bit
-                    samples that fits. Bytes count the two buffers separately, excluding solver
-                    memory and GPU copies. Time covers adaptive allocation and packing on this
-                    device after fitting.
+                    The plain grid is the largest cube of 8-bit samples that fits the same budget.
+                    Here that is <span data-value="grid.side">—</span> samples per side. Bytes count
+                    the packed buffer of each method, without solver memory or GPU copies.
                 </p>
                 <p>
-                    Mean error compares each field with the source formula or mesh on independent
-                    points across a cube two units wide. This measures distance values, so a lower
-                    error can still come with missing pieces.
+                    Thin parts kept counts known points on the centre lines of the thin parts that
+                    are still inside the shape. It does not check thickness, breaks between points
+                    or extra pieces. Errors are mean absolute differences from the source shape at
+                    4,096 points each, across a cube two units wide and within 0.02 of the surface.
+                    None of these points are used for fitting.
                 </p>
                 <p>
-                    For imports, use a closed mesh with consistent face directions, up to 4 MiB and
-                    20,000 triangles. Self-intersections can give incorrect signs.
+                    Each cell is fitted on its own, so neighbouring cells can disagree where they
+                    meet. That shows as small steps or gaps in the surface, mostly at low budgets.
+                    They are part of the stored field, so the page draws them as they are.
                 </p>
                 <p>
-                    All five objects are made here from formulas.
+                    The result for the grid also depends on where its samples land. The ring lies
+                    flat at the middle height. A grid with an even number of samples per side has
+                    none at that height, so it can miss the ring completely while a slightly smaller
+                    grid keeps some of it.
+                </p>
+                <p>
+                    In Cell cost, lines outline cells. Colour shows the bytes used by each region at
+                    the third level of the tree. A split adds 144 bytes and a cell takes 20.
+                </p>
+                <p>
+                    For your own mesh, use a closed one with consistent face directions, up to 4 MiB
+                    and 20,000 triangles. Its thin parts are not known, so only bytes and errors are
+                    shown. Self-intersections can give wrong signs.
+                </p>
+                <p>
                     <a
                         href="https://github.com/Kxnar/sdf-budget-lab/blob/main/src/apps/live_geometry.hpp"
                         >Shape definitions</a
@@ -254,7 +296,9 @@
                         >Checks and limits</a
                     >
                     ·
-                    <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go">Published studies</a>
+                    <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
+                        >Published studies</a
+                    >
                 </p>
             </details>
             <a href="explorer/">Explore saved fields and missed rays ↗</a>

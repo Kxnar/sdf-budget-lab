@@ -23,7 +23,7 @@ function program(gl, fragment) {
     return result;
 }
 
-// Expand only addresses. Distances and all depth-six branches stay in the
+// Expand only addresses. Distances and all branches below depth five stay in the
 // original packed buffer. A q8 split replaces 20 bytes by 4 + 8 × 20.
 export function addresses(field) {
     const data = new Uint32Array(field);
@@ -66,6 +66,23 @@ export function addresses(field) {
     return map;
 }
 
+// Pair each grid sample with the lowest of the eight samples of its cell.
+function withLowest(grid, n) {
+    const samples = new Uint8Array(grid, 8);
+    const lowest = Uint8Array.from(samples);
+    for (const stride of [1, n, n * n]) {
+        for (let i = 0; i + stride < lowest.length; i++) {
+            if (lowest[i + stride] < lowest[i]) lowest[i] = lowest[i + stride];
+        }
+    }
+    const pairs = new Uint8Array(2 * samples.length);
+    for (let i = 0; i < samples.length; i++) {
+        pairs[2 * i] = samples[i];
+        pairs[2 * i + 1] = lowest[i];
+    }
+    return pairs;
+}
+
 async function shader(name) {
     const response = await fetch(name);
     if (!response.ok) throw Error(name);
@@ -80,6 +97,7 @@ export async function renderer(canvas, testFragment) {
     const pass = program(gl, source + decode + (testFragment || trace));
     gl.useProgram(pass);
     const loc = (name) => gl.getUniformLocation(pass, name);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     const flat = gl.TEXTURE_2D,
         volume = gl.TEXTURE_3D;
     ["words", "indexMap", "grid"].forEach((name, i) => {
@@ -91,27 +109,21 @@ export async function renderer(canvas, testFragment) {
         gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     });
 
-    function upload({ field, grid, n }) {
-        const height = Math.ceil(field.byteLength / 1024);
+    function upload({ adaptive, grid }) {
+        const height = Math.ceil(adaptive.bytes / 1024);
         const padded = new Uint32Array(height * 256);
-        padded.set(new Uint32Array(field));
+        padded.set(new Uint32Array(adaptive.data));
         gl.activeTexture(gl.TEXTURE0);
         gl.texImage2D(flat, 0, gl.R32UI, 256, height, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, padded);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.texImage3D(
-            volume,
-            0,
-            gl.R32UI,
-            32,
-            32,
-            32,
-            0,
-            gl.RED_INTEGER,
-            gl.UNSIGNED_INT,
-            addresses(field),
-        );
-        gl.activeTexture(gl.TEXTURE2);
-        gl.texImage3D(volume, 0, gl.R32F, n, n, n, 0, gl.RED, gl.FLOAT, new Float32Array(grid));
+        const cube = (unit, format, layout, type, n, data) => {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.texImage3D(volume, 0, format, n, n, n, 0, layout, type, data);
+        };
+        cube(1, gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, 32, addresses(adaptive.data));
+        const n = grid.side;
+        cube(2, gl.RG8UI, gl.RG_INTEGER, gl.UNSIGNED_BYTE, n, withLowest(grid.data, n));
+        const range = new Float32Array(grid.data, 0, 2);
+        gl.uniform2f(loc("gridRange"), range[0], range[1]);
         gl.uniform1i(loc("resolution"), n);
     }
 

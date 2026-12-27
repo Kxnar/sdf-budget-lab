@@ -12,11 +12,11 @@
 [hidden] { display:none !important }
 body { width: min(92%, 1340px); margin: auto }
 h1,h2,p { margin: 0 }
-h1,header,nav,footer,main,#modes,button,.timing,.ticks,#legend,#legend span {
+h1,header,nav,footer,main,#views,button,#ticks,#legend,#legend span {
     display: flex;
     align-items: center;
 }
-header,footer,.timing,.ticks { justify-content: space-between }
+header,footer,#ticks { justify-content: space-between }
 header { height: clamp(68px,10svh,96px); border-bottom: 1px solid var(--rule) }
 h1 { font-size: 23px; letter-spacing: -.055em; font-weight: 670; gap: 10px }
 svg {
@@ -67,12 +67,12 @@ canvas {
     cursor:grab;
 }
 canvas:active { cursor:grabbing }
-#modes { position:absolute; top: 24px; left: 26px; gap: 24px }
-#modes button { padding:5px 0 8px; border-bottom: 2px solid transparent; color:var(--muted) }
-#modes button[aria-pressed=true],#modes button:hover { color:var(--blue); border-color:currentColor }
+#views { position:absolute; top: 24px; left: 26px; gap: 24px }
+#views button { padding:5px 0 8px; border-bottom: 2px solid transparent; color:var(--muted) }
+#views button[aria-pressed=true],#views button:hover { color:var(--blue); border-color:currentColor }
 #caption { position:absolute; left: 26px; bottom: 22px; max-width:65%; pointer-events:none }
-#name { font-size: 17px; font-weight: 600; letter-spacing:-.02em; overflow-wrap:anywhere }
-#hint { font-size:13px; margin-left:12px; color:var(--muted) }
+[data-value=name] { font-size: 17px; font-weight: 600; letter-spacing:-.02em; overflow-wrap:anywhere }
+#caption span { font-size:13px; margin-left:12px; color:var(--muted) }
 #reset {
     position:absolute;
     right:20px;
@@ -81,7 +81,7 @@ canvas:active { cursor:grabbing }
     height:42px;
 }
 #reset svg { width:23px; height:23px }
-#status,#fallback,noscript {
+#fitting,#fallback,noscript {
     position:absolute;
     left: 50%;
     top: 50%;
@@ -96,7 +96,7 @@ canvas:active { cursor:grabbing }
 #split span:nth-child(2) { right:26px }
 #divider {
     position:absolute;
-    left:50%;
+    left:var(--divider,50%);
     top:0;
     height:100%;
     width:38px;
@@ -139,7 +139,7 @@ aside {
 }
 h2,label { font-size:16px; font-weight:600; letter-spacing:-.015em }
 output { display:block; font: 38px/1.1 Georgia,serif; letter-spacing:-.03em; color:var(--blue) }
-#amount { font-size:clamp(68px,9svh,96px); letter-spacing:-.055em }
+output span { font-size:clamp(52px,7svh,72px); letter-spacing:-.055em }
 input[type=range] {
     display:block;
     appearance:none;
@@ -148,7 +148,7 @@ input[type=range] {
     height:36px;
     margin:7px 0 0;
     cursor: ew-resize;
-    --track:linear-gradient(to right,var(--blue) var(--pct,50%),#c1c7cd var(--pct,50%));
+    --track:linear-gradient(to right,var(--blue) var(--filled,20%),#c1c7cd var(--filled,20%));
 }
 input[type=range]::-webkit-slider-runnable-track { height:4px; background:var(--track) }
 input[type=range]::-moz-range-track { height:4px; background:var(--track) }
@@ -167,25 +167,28 @@ input[type=range]::-moz-range-thumb {
     border:0;
     border-radius:50%;
 }
-.ticks { font:13px var(--mono); color:var(--muted) }
-.ticks span { width:22px; text-align:center }
+#ticks { font:13px var(--mono); color:var(--muted) }
+#ticks span { width:22px; text-align:center }
 aside p { font-size:14px; color:var(--muted); margin-top:12px }
-.numbers,.objects { border-top:1px solid var(--rule); padding-top:clamp(14px,2.4svh,24px) }
+#numbers,#objects,#control { border-top:1px solid var(--rule); padding-top:clamp(12px,2svh,20px) }
+#result h2 { font-size:21px; line-height:1.3 }
 table { width:100%; font-size:15px; border-collapse:collapse; text-align:right }
 th { font-weight:500 }
 th:first-child { text-align:left }
 td,th { padding:4px 0 }
-td,.timing strong { font: 16px var(--mono) }
+td { font: 16px var(--mono) }
 thead th { color:var(--muted); font-weight:400; font-size:13px; padding-top:0 }
-tbody tr:first-child { color:var(--blue) }
-.timing { font-size:14px; margin-top:9px }
-#objects { display:grid; grid-template-columns:repeat(5,1fr); margin:10px 0 16px; gap:4px }
+#fitting { display:none }
+[data-state=fitting] #fitting { display:grid; gap:8px }
+[data-state=fitting] canvas,[data-state=unsupported] canvas { visibility:hidden }
+[data-winner=adaptive][data-value^=adaptive],[data-winner=grid][data-value^=grid] { font-weight:700 }
+#objects div { display:grid; grid-template-columns:repeat(6,1fr); margin:10px 0 12px; gap:4px }
 #objects button { padding:7px 0; flex-direction:column; gap:4px; font-size:13px }
 #objects svg { width:36px; height:36px; stroke-width:2 }
 #objects button[aria-pressed=true],#objects button:hover { color:var(--blue); background:#e8ecf9 }
 #upload { border:1px dashed #89939d; width:100%; padding:11px 3px }
-#upload:hover,.dropping #upload { border-color:var(--blue); background:#e8ecf9 }
-.objects p { font-size:13px; margin-top:9px }
+#upload:hover,[data-dropping] #upload { border-color:var(--blue); background:#e8ecf9 }
+#objects p { font-size:13px; margin-top:9px }
 #error { color: #973620 }
 footer { border-top:1px solid var(--rule); font-size:14px; padding:20px 0 28px; align-items:start }
 footer>a { flex-shrink:0 }
@@ -205,12 +208,12 @@ details p { margin-top:14px; line-height:1.6 }
     main { display:block; padding-block:14px }
     #stage { min-height:0; height:clamp(310px,46svh,490px) }
     canvas { inset:11% 0 8%; height:81% }
-    #modes { top:9px; left:14px; gap:18px }
-    #modes button { padding-bottom:5px; font-size:13px; gap:5px }
-    #modes svg { width:17px }
+    #views { top:9px; left:14px; gap:18px }
+    #views button { padding-bottom:5px; font-size:13px; gap:5px }
+    #views svg { width:17px }
     #caption { left:14px; bottom:10px; max-width:85% }
-    #name { font-size:14px }
-    #hint { margin-left:6px; font-size:12px }
+    [data-value=name] { font-size:14px }
+    #caption span { margin-left:6px; font-size:12px }
     #reset { bottom:0; right:4px }
     #legend { top:49px; left:12px; font-size:11px; gap:7px }
     #legend span:first-child { font-size:11px }
@@ -220,17 +223,16 @@ details p { margin-top:14px; line-height:1.6 }
     #split span { font-size:12px }
     #split span:first-child { left:12px }
     #split span:nth-child(2) { right:12px }
-    #status,#fallback { width:80% }
+    #fallback { width:80% }
     aside { width:100%; gap:16px; margin-top:16px }
     label,h2 { font-size:15px }
-    .budget { display:grid; grid-template-columns:1fr auto; align-items:center }
+    #control { display:grid; grid-template-columns:1fr auto; align-items:center }
     output { font-size:25px }
-    #amount { font-size:43px }
-    input[type=range],.ticks,.budget p { grid-column:1/-1 }
+    output span { font-size:43px }
+    input[type=range],#ticks { grid-column:1/-1 }
     input[type=range] { margin:0 }
     aside p { font-size:13px; margin-top:8px }
-    .numbers,.objects { padding-top:13px }
-    .timing { margin-top:6px }
+    #numbers,#objects,#control { padding-top:13px }
     footer { font-size:13px; flex-wrap:wrap; gap:12px }
 }
 @media(max-width:520px) {
@@ -246,5 +248,5 @@ details p { margin-top:14px; line-height:1.6 }
 }
 @media(max-width:370px) {
     nav a:last-child { display:none }
-    #modes { gap:12px }
+    #views { gap:12px }
 }
