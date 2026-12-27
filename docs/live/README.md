@@ -154,7 +154,7 @@ The `html` element carries the state.
 
 | Attribute | Values |
 |:--|:--|
-| `data-state` | `loading`: fetching a field file of 0.9 MB. The last object stays on screen. `fitting`: an import, about half a minute, numbers show a dash. `updating`: a new budget, instant for the six objects and up to a few seconds for an import that has just been fitted. `ready`. `failed`: the first field file did not load. `unsupported`: controls are disabled. |
+| `data-state` | `loading`: fetching a field file of 0.9 MB. The last object stays on screen. `fitting`: an import, about half a minute for 1,000 triangles and longer for more, numbers show a dash. `updating`: a new budget, instant for the six objects and up to a few seconds for an import that has just been fitted. `ready`. `failed`: the first field file did not load. `unsupported`: controls are disabled. |
 | `data-view` | `compare`, `surface` or `cost` |
 | `data-dropping` | Present while a file is dragged over the page |
 
