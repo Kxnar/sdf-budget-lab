@@ -131,6 +131,8 @@ if(SDF_NANOVDB_INCLUDE)
   endfunction()
   sdf_nano_target(sdf_nanovdb_bench)
   sdf_nano_target(sdf_fair_bench)
+  sdf_benchmark(sdf_guarded_bench guarded_benchmark.cpp)
+  sdf_nano_target(sdf_guarded_bench)
 endif()
 
 include(CTest)

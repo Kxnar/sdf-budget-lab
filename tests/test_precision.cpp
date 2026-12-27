@@ -549,12 +549,43 @@ void sparse_precision() {
     auto empty = PrecisionTree::sparse(flat, {{{0, 0, 0}, 0}}, 8, 32, LeafFit::gauss);
     check(empty.nodes.size() == 37449, "Zero residual must not expand");
 
-    for (auto mode : {LeafFit::vertices, LeafFit::gauss}) {
+    for (auto mode : {LeafFit::vertices, LeafFit::gauss, LeafFit::guarded}) {
         const auto tree = build(8, 32, mode);
         check(tree.nodes.size() == 37449 + 8 * 32 * 3, "Bounded refinement");
+        const auto expected_calls =
+            8 + (tree.nodes.size() - 1) * (mode == LeafFit::guarded ? 16 : 8);
         check(tree.nodes.size() == tree.spatial.nodes.size() &&
-                  tree.spatial.physical_oracle_calls == tree.nodes.size() * 8,
+                  tree.spatial.oracle_calls == expected_calls &&
+                  tree.spatial.physical_oracle_calls == expected_calls,
               "Sparse sampling cost");
+        if (mode == LeafFit::guarded) {
+            const auto gauss = build(8, 32, LeafFit::gauss);
+            const auto vertex = build(8, 32, LeafFit::vertices);
+            size_t repairs = 0, clamps = 0, unchanged = 0;
+            // Identical boxes through depth five, before adaptive ranking.
+            for (size_t i = 1; i < 37449; ++i) {
+                const auto& sampled = vertex.spatial.nodes[i].field.values;
+                const auto& fitted = gauss.spatial.nodes[i].field.values;
+                const auto& guarded = tree.spatial.nodes[i].field.values;
+                const bool crossing = *std::min_element(sampled.begin(), sampled.end()) < 0 &&
+                                      *std::max_element(sampled.begin(), sampled.end()) >= 0;
+                for (int j = 0; j < 8; ++j) {
+                    check((sampled[j] < 0) == (guarded[j] < 0), "Wrong guarded corner sign");
+                    if ((sampled[j] < 0) != (fitted[j] < 0)) {
+                        check(guarded[j] == sampled[j], "Expected vertex fallback");
+                        ++repairs;
+                    } else if (crossing && sampled[j] - .25f * std::abs(sampled[j]) > fitted[j]) {
+                        check(guarded[j] == sampled[j] - .25f * std::abs(sampled[j]),
+                              "Expected guard bound");
+                        ++clamps;
+                    } else {
+                        check(guarded[j] == fitted[j], "Unexpected guard change");
+                        ++unchanged;
+                    }
+                }
+            }
+            check(repairs && clamps && unchanged, "Missing guard cases");
+        }
         std::vector<Vec3> probes;
         // Exercise reachable deep descriptors, including points one ULP from deep faces.
         for (const auto& sample : fit) {

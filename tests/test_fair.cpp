@@ -44,6 +44,21 @@ void mesh_check() {
     }
 }
 
+void coverage_check() {
+    auto sphere = analytic_oracle("sphere", .04);
+    constexpr int n = 64;
+    auto narrow = level_set(*sphere, n);
+    auto wide = level_set(*sphere, n, .125);
+    fit_grid(*wide, *sphere, n);
+    NanoField<nanovdb::Fp8> a(*narrow), b(*wide);
+    require(a.bytes() < b.bytes() && !a.supported({.67, 0, 0}), "Missing narrow-band edge");
+    for (double offset : {-.125, -.12, .12, .125}) {
+        Vec3 p{.55 + offset, 0, 0};
+        require(b.supported(p) && std::abs(b.query(p) - offset) < .003,
+                "Wide support or fitted value");
+    }
+}
+
 void fit_check() {
     auto sphere = analytic_oracle("sphere", .04);
     constexpr int n = 32;
@@ -99,6 +114,7 @@ int main() {
         face_check();
         mesh_check();
         fit_check();
+        coverage_check();
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;
