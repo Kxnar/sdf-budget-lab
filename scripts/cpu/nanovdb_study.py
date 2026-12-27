@@ -1,4 +1,4 @@
-"""Run the predeclared NanoVDB study in resumable, load-gated cells on Linux.
+r"""Run the predeclared NanoVDB study in resumable, load-gated cells on Linux.
 
 From the repository root with GCC, Boost headers, Python and NumPy:
 
@@ -238,6 +238,15 @@ def summarize(folder, out):
                     pred = dest / f"{dataset}-{m}.bin"
                     values = np.fromfile(pred, dtype=np.float64)
                     require(int(s["count"]) == len(values) == len(points), "Wrong count")
+                    if n and dataset == "volume":
+                        # Beyond five voxels every corner is outside the three-voxel band.
+                        truth = points[:, 3]
+                        far = np.abs(truth) > 5 * row["voxel_size"]
+                        background = np.sign(truth[far]) * 3 * row["voxel_size"]
+                        require(
+                            np.allclose(values[far], background, rtol=0, atol=1e-6),
+                            "Wrong signed background",
+                        )
                     err = np.abs(values - points[:, 3])
                     require(
                         np.all(np.isfinite(err))

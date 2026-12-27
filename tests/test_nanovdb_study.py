@@ -2,15 +2,27 @@
 
 import sys
 import unittest
+from collections import defaultdict
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "common"))
-from script_paths import ROOT  # noqa: F401
+from script_paths import ROOT
 
 # isort: split
-from nanovdb_study import MENU, select, verify_band, verify_order
+from nanovdb_study import (
+    CAPS,
+    MENU,
+    METHODS,
+    SETS,
+    SHAPES,
+    read,
+    select,
+    verify_band,
+    verify_order,
+)
 
 
 class NanoStudyTests(unittest.TestCase):
@@ -43,3 +55,60 @@ class NanoStudyTests(unittest.TestCase):
             verify_band(volume, volume[:2], grids, "sphere")
         with self.assertRaises(AssertionError):
             verify_band(volume, volume[:0], grids, "sphere")
+
+    def test_published_cells(self):
+        folder = ROOT / "docs" / "nanovdb"
+        sizes = read(folder / "sizes.csv")
+        self.assertEqual(len(sizes), len(SHAPES) * len(MENU))
+        cells = read(folder / "cells.csv")
+        rounds = defaultdict(list)
+        for row in read(folder / "rounds.csv"):
+            rounds[row["shape"], int(row["kib"]), row["dataset"]].append(row)
+        queries = {}
+        for shape in SHAPES:
+            menu = [r for r in sizes if r["shape"] == shape]
+            for cap in CAPS:
+                chosen = select(menu, cap)
+                for dataset in SETS:
+                    key = shape, cap, dataset
+                    passes = rounds.pop(key, [])
+                    active = [m for m in METHODS if m not in chosen or chosen[m][0]]
+                    if dataset == "band" and len(active) == 2:
+                        active = []
+                    verify_order(passes, active)
+                    for method in METHODS:
+                        row = cells.pop(0)
+                        self.assertEqual((row["shape"], int(row["kib"]), row["dataset"]), key)
+                        self.assertEqual(row["method"], method)
+                        if method not in active:
+                            status = "no_fit" if method in chosen else "no_band"
+                            self.assertEqual(row["status"], status)
+                            self.assertFalse(row["median_ns"] or row["mae"] or row["max_abs"])
+                            continue
+                        self.assertEqual(row["status"], "ok")
+                        self.assertTrue(0 < int(row["bytes"]) <= cap * 1024)
+                        if method in chosen:
+                            n, size = chosen[method]
+                            self.assertEqual((int(row["n"]), int(row["bytes"])), (n, size))
+                            self.assertEqual(float(row["voxel_size"]), 2 / n)
+                        self.assertTrue(
+                            0 <= float(row["mae"]) <= float(row["max_abs"]) < float("inf")
+                        )
+                        points = int(row["count"]), row["queries_sha256"]
+                        group = key if dataset == "band" else (shape, dataset)
+                        self.assertEqual(queries.setdefault(group, points), points)
+                        if dataset == "band":
+                            self.assertTrue(0 < points[0] < 32768)
+                        else:
+                            self.assertEqual(points[0], 32768)
+                        samples = [r for r in passes if r["method"] == method]
+                        times = [float(r["ns"]) for r in samples]
+                        loads = [
+                            float(r[k]) for r in samples for k in ("load_before", "load_after")
+                        ]
+                        self.assertEqual(float(row["min_load"]), min(loads))
+                        self.assertEqual(float(row["max_load"]), max(loads))
+                        self.assertEqual(float(row["median_ns"]), median(times))
+                        self.assertEqual(float(row["forward_ns"]), median(times[::2]))
+                        self.assertEqual(float(row["reverse_ns"]), median(times[1::2]))
+        self.assertFalse(cells or rounds)

@@ -1,0 +1,43 @@
+{
+  "plan_commit": "0471797",
+  "worker_commit": "96842ab",
+  "worker_sha256": "bcbe20ed1f6eae9a400ae2907c006a15ea41a9bc0b61f6bb20809b277febbbb1",
+  "plan_sha256": "deead52edfd4d5601df531d2db0de761f6576c6ea38222897f59d0642318cc90",
+  "cpu": "AMD Ryzen 7 5700U",
+  "logical_cpu": 2,
+  "kernel": "Linux 7.3.7-arch1-1",
+  "compiler": "GCC 16.2.1 20260810",
+  "common_flags": "-march=x86-64-v3 -O3 -DNDEBUG -std=c++17 -Wall -Wextra -Wpedantic -ffp-contract=off",
+  "cgal": false,
+  "nanovdb": "OpenVDB v13.0.0, 7c03e1f084873cd1b3422c7ff7aec6ee681b3b38",
+  "pairs": [
+    [
+      "packed_f32",
+      "nano_float"
+    ],
+    [
+      "packed_q8",
+      "nano_fp8"
+    ]
+  ],
+  "summary": "Count strict wins per pair, shape and cap where both fit. Compare median_ns, mae and max_abs separately.",
+  "columns": {
+    "status": {
+      "ok": "Measured",
+      "no_fit": "No grid in the resolution menu fits the cap",
+      "no_band": "Neither grid fits, so there is no shared stencil subset"
+    },
+    "n": "Number of voxel intervals across the domain. The torus Fp8 grid at 1024 KiB hit the menu ceiling of 256.",
+    "bytes": "Retained bytes. Unused capacity is 1024 * kib - bytes. The depth-five packed tree can saturate below the cap.",
+    "count": "Shared point count for this shape, cap and dataset. Band membership changes with the selected grids.",
+    "mae": "Mean absolute error against analytic distance in domain units",
+    "max_abs": "Maximum absolute error against analytic distance in domain units",
+    "median_ns": "Median of twelve warm serial passes in ns per query",
+    "forward_ns": "Median of even rounds, rotating the starting method",
+    "reverse_ns": "Median of odd rounds, reversing the preceding order",
+    "min_load": "Minimum one-minute system load sampled before and after passes",
+    "max_load": "Maximum one-minute system load sampled before and after passes",
+    "queries_sha256": "Little-endian binary64 rows of x, y, z and exact distance",
+    "predictions_sha256": "Little-endian binary64 results in query order"
+  }
+}

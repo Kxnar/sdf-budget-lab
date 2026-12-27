@@ -463,3 +463,21 @@ serial_run() {
 for name in generic v3 clang; do serial_run "$name" 16; done
 for name in clang v3 generic; do serial_run "$name" 24; done
 ```
+
+## Packed fields and NanoVDB level sets
+
+On one Ryzen 7 5700U thread (GCC 16.2.1, load 1.44–1.48), packed queries were faster in
+both orders across four shapes at 384, 512, 768 and 1,024 KiB, but NanoVDB had lower mean
+and maximum error throughout the shared active band.
+Outside the band NanoVDB clamps distance to a signed background, so the whole-domain
+comparison penalises it for distances it cannot represent.
+Neither grid fit 8–64 KiB in the [size sweep](nanovdb/sizes.csv), and the torus Fp8 grid
+reached the [search limit](nanovdb-plan.md) at 1,024 KiB.
+
+| [Query set](nanovdb/cells.csv) | [Packed faster](nanovdb/rounds.csv) | Packed lower mean absolute error | Packed lower maximum error |
+| --- | ---: | ---: | ---: |
+| Whole domain | 32/32 | 32/32 | 32/32 |
+| Near surface | 32/32 | 1/32 | 25/32 |
+| Shared active band | 32/32 | 0/32 | 0/32 |
+
+[Build and run](../scripts/cpu/nanovdb_study.py) · [Run details and column definitions](nanovdb/run.json)
