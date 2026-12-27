@@ -4,13 +4,36 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "brick"))
-from continuity_report import CAPS, END, EVIDENCE, LABELS, REPORT, START, lines, load, targets
+from brick_report import read
+from continuity_report import (
+    CAPS,
+    END,
+    EVIDENCE,
+    LABELS,
+    REPORT,
+    SPEED_REPORT,
+    START,
+    lines,
+    load,
+    speed_lines,
+    targets,
+)
 
 
 class ContinuityReportTests(unittest.TestCase):
     def test_published_tables_match_the_rows(self):
         text = REPORT.read_text(encoding="utf-8")
         self.assertEqual(text.split(START)[1].split(END)[0], lines(*load(EVIDENCE)))
+
+    def test_published_speed_tables_match_the_rows(self):
+        text = SPEED_REPORT.read_text(encoding="utf-8")
+        rows = [read(EVIDENCE / name) for name in ("query.csv", "index.csv")]
+        self.assertEqual(text.split(START)[1].split(END)[0], speed_lines(*rows))
+
+    def test_speed_rows_must_cover_every_shape(self):
+        query, index = (read(EVIDENCE / name) for name in ("query.csv", "index.csv"))
+        with self.assertRaisesRegex(AssertionError, "Missing timing rows"):
+            speed_lines(query[1:], index)
 
     def test_final_panel_is_complete(self):
         cells, controls, _ = load(EVIDENCE)

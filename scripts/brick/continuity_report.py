@@ -1,4 +1,4 @@
-"""Rebuild the tables in docs/brick-continuous.md from its recorded rows."""
+"""Rebuild the tables in docs/brick-continuous.md and docs/brick-speed.md from their rows."""
 
 import argparse
 import sys
@@ -13,6 +13,7 @@ from verification import require
 
 EVIDENCE = ROOT / "docs" / "brick-continuous"
 REPORT = ROOT / "docs" / "brick-continuous.md"
+SPEED_REPORT = ROOT / "docs" / "brick-speed.md"
 START, END = "<!-- continuous results -->\n", "<!-- end results -->\n"
 OURS = "blended"
 LABELS = {
@@ -187,6 +188,69 @@ def lines(cells, controls, timing):
     return "\n".join(out) + "\n"
 
 
+def speed_lines(query, index):
+    """Summarise the timing pairs over shapes, then the memory of the index."""
+    pairs = defaultdict(list)
+    for row in query:
+        pairs[row["points"], int(row["kib"]), row["ours"], row["rival"]].append(row)
+    shapes = {row["shape"] for row in index}
+    for key, rows in pairs.items():
+        require({r["shape"] for r in rows} == shapes, f"Missing timing rows for {key}")
+        require(len(rows) == len(shapes), f"Duplicate timing rows for {key}")
+
+    def ratio(points, cap, ours, rival):
+        values = [float(r["ratio"]) for r in pairs[points, cap, ours, rival]]
+        return f"{median(values):.1f} ({min(values):.1f}–{max(values):.1f})"
+
+    out = ["Times a grid's, median over shapes and range:\n"]
+    out.append("| Points | KiB | Before | Now, one at a time | Now, batch against batch |")
+    out.append("| :-- | --: | --: | --: | --: |")
+    places = list(dict.fromkeys((points, cap) for points, cap, _, _ in pairs))
+    places.sort(key=lambda place: ("near", "volume", "mesh").index(place[0]))
+    for points, cap in places:
+        row = [
+            ratio(points, cap, *pair)
+            for pair in (("blended", "grid"), ("reader", "grid"), ("reader_batch", "grid_batch"))
+        ]
+        out.append(f"| {points} | {cap} | {' | '.join(row)} |")
+    out.append("\nThe same reader against the other ways to read a brick:\n")
+    out.append(
+        "| Points | KiB | Now / before | Now / version one | Batch / one at a time |"
+        " Spread between rounds |"
+    )
+    out.append("| :-- | --: | --: | --: | --: | --: |")
+    for points, cap in places:
+        row = []
+        for pair in (("reader", "blended"), ("reader", "brick"), ("reader_batch", "reader")):
+            values = [float(r["ratio"]) for r in pairs[points, cap, *pair]]
+            row.append(f"{median(values):.2f} ({min(values):.2f}–{max(values):.2f})")
+        spread = [
+            float(r[f"ratio_{q}"]) / float(r["ratio"])
+            for q in ("p10", "p90")
+            for r in pairs[points, cap, "reader", "blended"]
+        ]
+        half = len(spread) // 2
+        row.append(f"{median(spread[:half]):.2f}–{median(spread[half:]):.2f}")
+        out.append(f"| {points} | {cap} | {' | '.join(row)} |")
+    out.append("\n| KiB | Index | Payload and index | Time to build the index |")
+    out.append("| --: | --: | --: | --: |")
+    for cap in sorted({int(r["kib"]) for r in index}):
+        rows = [r for r in index if int(r["kib"]) == cap]
+        extra = [int(r["index_bytes"]) / 1024 for r in rows]
+        size = [e + int(r["payload_bytes"]) / 1024 for e, r in zip(extra, rows, strict=True)]
+        built = [float(r["prepare_us"]) / 1000 for r in rows]
+        out.append(
+            f"| {cap} | {median(extra):.1f} KiB ({min(extra):.1f}–{max(extra):.1f}) |"
+            f" {median(size):.1f} KiB | {median(built):.2f} ms |"
+        )
+    return "\n".join(out) + "\n"
+
+
+def replace_tables(text, tables):
+    head, rest = text.split(START)
+    return head + START + tables + END + rest.split(END)[1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=EVIDENCE)
@@ -197,13 +261,14 @@ def main():
     if args.print:
         print(tables)
         return
-    text = REPORT.read_text(encoding="utf-8")
-    head, rest = text.split(START)
-    updated = head + START + tables + END + rest.split(END)[1]
-    if args.check:
-        require(updated == text, f"{REPORT.name} does not match its rows")
-    else:
-        REPORT.write_text(updated, encoding="utf-8")
+    speed = speed_lines(read(EVIDENCE / "query.csv"), read(EVIDENCE / "index.csv"))
+    for report, new in ((REPORT, tables), (SPEED_REPORT, speed)):
+        text = report.read_text(encoding="utf-8")
+        updated = replace_tables(text, new)
+        if args.check:
+            require(updated == text, f"{report.name} does not match its rows")
+        else:
+            report.write_text(updated, encoding="utf-8")
 
 
 if __name__ == "__main__":

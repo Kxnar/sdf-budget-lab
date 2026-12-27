@@ -1,5 +1,6 @@
-#include "sdf/brick.hpp"
+#include "sdf/brick_reader.hpp"
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -47,6 +48,33 @@ BrickOptions small() {
     options.parents_per_level = 24;
     options.max_resolution = 16;
     return options;
+}
+
+bool same_bits(double a, double b) {
+    return std::memcmp(&a, &b, sizeof a) == 0;
+}
+
+// Nodes of a grid in rows, as a mesher asks for them.
+std::vector<Vec3> rows(const Box& box, int side) {
+    std::vector<Vec3> result;
+    for (int i = 0; i < side * side * side; ++i) {
+        result.push_back(
+            box.point({double(i % side) / (side - 1), double(i / side % side) / (side - 1),
+                       double(i / side / side) / (side - 1)}));
+    }
+    return result;
+}
+
+// The reader, one point at a time and in a batch, against the plain decoder.
+void check_reader(const BrickField& field, const std::vector<Vec3>& points) {
+    const BrickReader reader(field);
+    std::vector<double> batch(points.size());
+    reader.query_blended(points.data(), batch.data(), points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const double expected = field.query_blended(points[i]);
+        check(same_bits(reader.query_blended(points[i]), expected), "Reader keeps every bit");
+        check(same_bits(batch[i], expected), "Batch keeps every bit");
+    }
 }
 
 double decoded_loss(const BrickField& field, const Samples& fit, double scale) {
@@ -401,6 +429,8 @@ void blending() {
     chain.insert(chain.end(), 5, 0);
     const BrickField deep(chain);
     check(deep.query_blended({1, 1, 1}) == 0 && deep.query_blended({0, 0, 0}) == 0, "Deep payload");
+    check_reader(deep, {{1, 1, 1}, {1, 1, 1}, {0, 0, 0}, {1 - 1e-9, 1, 1 - 1e-12}, {.5, 1, 1}});
+    check_reader(deep, rows({}, 17));
     for (Vec3 p : {Vec3{1.1, 0, 0}, Vec3{0, std::nan(""), 0}}) {
         bool caught = false;
         try {
@@ -409,6 +439,74 @@ void blending() {
             caught = true;
         }
         check(caught, "Outside blended query");
+    }
+}
+
+void reader() {
+    const auto edge = [](Vec3 p) { return std::max({p.x - .31, .8 * p.y - .2, -p.x - p.z - .4}); };
+    std::mt19937_64 rng(31);
+    for (const Box box : {Box{}, Box{{-1, -2, 0}, {3, 2, 4}}, Box{{.1, .2, .3}, {.8, .9, 1}}}) {
+        const BrickTree tree(edge, draw(edge, 3000, 30, box), small(), box);
+        for (std::size_t cap : {6u, 40u, 300u, 700u, 4000u}) {
+            const BrickField field(edge, tree, brick_allocate(tree, cap));
+            // 65 nodes fall on every face, edge and corner. 50 fall on few of them.
+            check_reader(field, rows(box, 65));
+            check_reader(field, rows(box, 50));
+            const auto leaves = field.leaves();
+            std::vector<Vec3> points;
+            for (int i = 0; i < 4000; ++i) {
+                // Several points in one leaf, close to its faces.
+                const auto& leaf = leaves[rng() % leaves.size()].first;
+                for (int j = 0; j < 4; ++j) {
+                    Vec3 u{unit(rng), unit(rng), unit(rng)};
+                    for (int k = 0; k < 3; ++k) {
+                        const double tiny = std::ldexp(u[k], -int(rng() % 50));
+                        u[k] = rng() % 2 ? tiny : 1 - tiny;
+                    }
+                    points.push_back(leaf.point(u));
+                }
+            }
+            check_reader(field, points);
+        }
+    }
+    // One large leaf beside more small ones than a list of neighbours holds.
+    // Below the root, only children on the plane x = 0 branch again.
+    std::vector<unsigned char> crowd(13);
+    std::vector<std::pair<std::size_t, unsigned>> branches{{1, 0}};
+    for (std::size_t b = 0; b < branches.size(); ++b) {
+        const auto [at, depth] = branches[b];
+        for (int c = 0; c < 4; ++c) {
+            crowd[at + 8 + c] = static_cast<unsigned char>(crowd.size() >> (8 * c));
+        }
+        for (unsigned c = 0; c < 8; ++c) {
+            const bool split = depth ? depth < 5 && c % 2 == 0 : c == 1;
+            crowd[at + c] = split ? brick_branch : 1;
+            if (split) {
+                branches.push_back({crowd.size(), depth + 1});
+                crowd.resize(crowd.size() + 12);
+            } else {
+                crowd.insert(crowd.end(), {static_cast<unsigned char>(rng()), 0, 1, 2, 3});
+            }
+        }
+    }
+    check_reader(BrickField(crowd), rows({}, 65));
+    // A batch may be empty, and rejects a point outside.
+    const BrickField plane({1, 0, 1, 2, 3, 4});
+    check_reader(plane, rows({}, 9));
+    const BrickReader single(plane);
+    check(single.index_bytes() == 0, "A lone leaf needs no index");
+    single.query_blended(nullptr, nullptr, 0);
+    const std::array<Vec3, 2> outside{Vec3{0, 0, 0}, Vec3{0, 0, 1.5}};
+    std::array<double, 2> values;
+    for (int i = 0; i < 2; ++i) {
+        bool caught = false;
+        try {
+            i ? single.query_blended(outside.data(), values.data(), 2)
+              : void(single.query_blended(outside[1]));
+        } catch (const std::out_of_range&) {
+            caught = true;
+        }
+        check(caught, "Reader rejects a point outside");
     }
 }
 
@@ -465,6 +563,7 @@ void hostile() {
     // Any mutation is rejected or decodes to finite values everywhere.
     std::mt19937_64 rng(15);
     const auto probes = draw(ball, 40, 16);
+    const auto near = rows({{.1, .1, .1}, {.12, .12, .12}}, 4);
     std::size_t accepted = 0;
     for (int trial = 0; trial < 40000; ++trial) {
         auto bad = good;
@@ -482,6 +581,9 @@ void hostile() {
             for (const auto& s : probes) {
                 check(std::isfinite(field.query(s.point)), "Finite hostile decode");
                 check(std::isfinite(field.query_blended(s.point)), "Finite hostile blend");
+            }
+            if (trial % 8 == 0) {
+                check_reader(field, near);
             }
         } catch (const std::invalid_argument&) {
             ++checks;
@@ -514,6 +616,7 @@ int main() {
         allocation();
         round_trip();
         blending();
+        reader();
         ordered_ties();
         hostile();
         settings();

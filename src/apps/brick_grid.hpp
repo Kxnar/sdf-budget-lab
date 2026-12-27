@@ -68,6 +68,48 @@ class PackedGrid {
                           : blend(p, [&](std::size_t i) { return double(code(i)); });
     }
 
+    // The same values for many points at once, for eight bits.
+    void query(const Vec3* points, double* values, std::size_t count) const {
+        constexpr std::size_t block = 64;
+        using Lane = std::array<double, block>;
+        const std::size_t dy = side_, dz = dy * dy;
+        const auto last = std::int32_t(side_) - 2;
+        for (std::size_t from = 0; from < count; from += block) {
+            const std::size_t n = std::min(block, count - from);
+            Lane tx, ty, tz;
+            std::array<Lane, 8> corner;
+            for (std::size_t i = 0; i < n; ++i) {
+                const Vec3 p = points[from + i];
+                const double x = (p.x + 1) * .5 * (side_ - 1), y = (p.y + 1) * .5 * (side_ - 1),
+                             z = (p.z + 1) * .5 * (side_ - 1);
+                const auto ix = std::min(std::int32_t(x), last);
+                const auto iy = std::min(std::int32_t(y), last);
+                const auto iz = std::min(std::int32_t(z), last);
+                tx[i] = x - ix;
+                ty[i] = y - iy;
+                tz[i] = z - iz;
+                const unsigned char* c =
+                    &data_[std::size_t(ix) + dy * std::size_t(iy) + dz * std::size_t(iz)];
+                corner[0][i] = c[0];
+                corner[1][i] = c[1];
+                corner[2][i] = c[dy];
+                corner[3][i] = c[dy + 1];
+                corner[4][i] = c[dz];
+                corner[5][i] = c[dz + 1];
+                corner[6][i] = c[dz + dy];
+                corner[7][i] = c[dz + dy + 1];
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto mix = [](double a, double b, double t) { return a + (b - a) * t; };
+                const double low = mix(mix(corner[0][i], corner[1][i], tx[i]),
+                                       mix(corner[2][i], corner[3][i], tx[i]), ty[i]);
+                const double high = mix(mix(corner[4][i], corner[5][i], tx[i]),
+                                        mix(corner[6][i], corner[7][i], tx[i]), ty[i]);
+                values[from + i] = low_ + double(step_) * mix(low, high, tz[i]);
+            }
+        }
+    }
+
     std::size_t bytes() const {
         return bytes(side_, bits_);
     }

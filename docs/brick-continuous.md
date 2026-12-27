@@ -312,7 +312,7 @@ Nanoseconds per scalar query, median over shapes. The ratio is the median over s
 - A quarter-cell fade is steep. The field is continuous, but its slope is not.
 - The byte limit is the same, not the size. The fitted grid used 83 to 98% of it.
 - Timing used scalar queries on a busy shared laptop. The two fields of a pair ran back to back in
-  alternating order. There is no batch or SIMD path.
+  alternating order. A [faster reader](brick-speed.md#queries) came later. It is not used here.
 - The program that drew the pictures is not in the repository.
 
 [All cells](brick-continuous/cells.csv) · [Shape controls](brick-continuous/controls.csv) ·

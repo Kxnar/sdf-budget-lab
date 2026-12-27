@@ -3,7 +3,9 @@
 #include "brick_grid.hpp"
 #include "brick_measure.hpp"
 #include "brick_panel.hpp"
+#include "sdf/brick_reader.hpp"
 #include "sdf/brick_solver.hpp"
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -171,6 +173,147 @@ void time_fields(std::ostream& out, const std::string& name, const Result& r) {
     }
 }
 
+// The points of a mesher that skips empty space: blocks of 8^3 nodes of a 129^3
+// grid with a node within 0.02 of the surface. Only the middle ones are kept.
+Samples mesh_points(const Distance& truth) {
+    constexpr int side = 129, block = 8;
+    Samples result;
+    for (int b = 0; b < 16 * 16 * 16; ++b) {
+        const std::array<int, 3> at{b % 16 * block, b / 16 % 16 * block, b / 256 * block};
+        Samples nodes;
+        bool near = false;
+        for (int i = 0; i < block * block * block; ++i) {
+            const auto x = [&](int k, int step) { return 2. * (at[k] + step) / (side - 1) - 1; };
+            const Vec3 p{x(0, i % block), x(1, i / block % block), x(2, i / (block * block))};
+            nodes.push_back({p, truth(p)});
+            near |= std::abs(nodes.back().distance) < .02;
+        }
+        if (near) {
+            result.insert(result.end(), nodes.begin(), nodes.end());
+        }
+    }
+    const std::size_t kept = std::min(probes, result.size()), from = (result.size() - kept) / 2;
+    return {result.begin() + std::ptrdiff_t(from), result.begin() + std::ptrdiff_t(from + kept)};
+}
+
+struct Speed {
+    std::array<std::pair<const char*, Samples>, 3> points;
+    std::array<std::shared_ptr<BrickField>, caps.size()> bricks;
+    std::array<std::shared_ptr<PackedGrid>, caps.size()> grids;
+};
+
+Speed prepare_speed(const Case& c) {
+    const auto& truth = c.solid.distance;
+    const Sampler sampler(c.solid);
+    Speed result;
+    result.points = {{{"volume", sample_queries(sampler, probes, c.seed + 10000, 0, .02)},
+                      {"near", sampler.band(probes, c.seed + 20000)},
+                      {"mesh", mesh_points(truth)}}};
+    BrickOptions options;
+    options.ordered_ties = true;
+    BrickSolver solver(truth, sample_queries(sampler, pool, c.seed, .5, .02), options);
+    for (std::size_t i = 1; i < caps.size(); i += 2) {
+        const auto cap = caps[i] * 1024;
+        const auto side = PackedGrid::largest(cap, 8);
+        result.bricks[i] = std::make_shared<BrickField>(solver.solve(cap).field.payload());
+        result.grids[i] =
+            std::make_shared<PackedGrid>(fit_brick_samples(truth, {}, side - 1), side, 8);
+    }
+    return result;
+}
+
+double seconds_now() {
+    using clock = std::chrono::steady_clock;
+    return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
+}
+
+// Times BrickReader against the plain decoder and the grid, one point at a time and
+// in batches, after checking that it returns the same bits.
+void time_reader(std::ostream& out, std::ostream& index, const std::string& name, const Speed& s) {
+    for (std::size_t i = 1; i < caps.size(); i += 2) {
+        const auto& bricks = *s.bricks[i];
+        const auto& grid = *s.grids[i];
+        std::vector<double> build;
+        for (int k = 0; k < 15; ++k) {
+            const double start = seconds_now();
+            const BrickReader made(bricks);
+            build.push_back(1e6 * (seconds_now() - start));
+        }
+        std::sort(build.begin(), build.end());
+        const BrickReader reader(bricks);
+        index << name << ',' << caps[i] << ',' << bricks.payload_bytes() << ','
+              << reader.index_bytes() << ',' << build[build.size() / 2] << '\n';
+        for (const auto& [kind, samples] : s.points) {
+            std::vector<Vec3> points;
+            for (const auto& sample : samples) {
+                points.push_back(sample.point);
+            }
+            const std::size_t n = points.size();
+            std::vector<double> values(n);
+            const auto before = [&](Vec3 p) { return bricks.query_blended(p); };
+            const auto after = [&](Vec3 p) { return reader.query_blended(p); };
+            const auto first = [&](Vec3 p) { return bricks.query(p); };
+            const auto rival = [&](Vec3 p) { return grid.query(p); };
+            const auto batch = [&](const auto& field) {
+                return [&] {
+                    const double start = seconds_now();
+                    if constexpr (std::is_same_v<std::decay_t<decltype(field)>, PackedGrid>) {
+                        field.query(points.data(), values.data(), n);
+                    } else {
+                        field.query_blended(points.data(), values.data(), n);
+                    }
+                    return 1e9 * (seconds_now() - start) / double(n);
+                };
+            };
+            const auto matches = [&](const auto& expected) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    const double value = expected(points[k]);
+                    if (std::memcmp(&value, &values[k], sizeof value) != 0) {
+                        throw std::logic_error("Batch and single values differ");
+                    }
+                }
+            };
+            batch(grid)();
+            matches(rival);
+            batch(reader)();
+            matches(before);
+            matches(after);
+            const auto row = [&](const char* ours, const char* theirs) -> std::ostream& {
+                return out << name << ',' << caps[i] << ',' << kind << ',' << ours << ',' << theirs
+                           << ',';
+            };
+            const auto alone = single(after, samples);
+            const auto grid_alone = single(rival, samples);
+            const auto plain = single(before, samples);
+            time_rounds(row("blended", "grid"), plain, grid_alone);
+            time_rounds(row("reader", "blended"), alone, plain);
+            time_rounds(row("reader", "grid"), alone, grid_alone);
+            time_rounds(row("reader", "brick"), alone, single(first, samples));
+            time_rounds(row("reader_batch", "reader"), batch(reader), alone);
+            time_rounds(row("reader_batch", "grid_batch"), batch(reader), batch(grid));
+        }
+    }
+}
+
+void speed(const std::filesystem::path& folder) {
+    const auto all = cases(true);
+    std::vector<Speed> ready(all.size());
+    share(all.size(), 4, [&](std::size_t i) { ready[i] = prepare_speed(all[i]); });
+    std::filesystem::create_directories(folder);
+    std::ofstream rows(folder / "query.csv"), index(folder / "index.csv");
+    rows << "shape,kib,points,ours,rival,ours_ns,rival_ns,ratio,ratio_p10,ratio_p90\n";
+    index << "shape,kib,payload_bytes,index_bytes,prepare_us\n";
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        time_reader(rows, index, all[i].solid.name, ready[i]);
+        rows.flush();
+    }
+    rows.close();
+    index.close();
+    if (!rows || !index) {
+        throw std::runtime_error("Cannot write timings");
+    }
+}
+
 // The shape generator alone: no field is built or compared.
 void controls(std::uint64_t seed) {
     for (int i = 0; i < panel_count; ++i) {
@@ -238,9 +381,11 @@ int main(int argc, char** argv) {
             brick::controls(brick::trial_seed + 100 * (argc == 3 ? std::stoul(argv[2]) % 100 : 0));
         } else if ((mode == "dev" || mode == "final") && argc == 3) {
             brick::run(mode == "final", argv[2]);
+        } else if (mode == "speed" && argc == 3) {
+            brick::speed(argv[2]);
         } else {
             throw std::invalid_argument(
-                "Usage: sdf_brick_continuity shapes [TRIAL] | dev DIR | final DIR");
+                "Usage: sdf_brick_continuity shapes [TRIAL] | dev DIR | final DIR | speed DIR");
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -17,6 +17,7 @@ endfunction()
 add_library(sdf_core
   src/core/allocation.cpp
   src/core/brick.cpp
+  src/core/brick_reader.cpp
   src/core/brick_solver.cpp
   src/core/field.cpp
   src/core/metrics.cpp
