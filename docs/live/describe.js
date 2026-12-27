@@ -40,7 +40,7 @@ const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
 // Every value the page can show, by the name used in its data-value attributes.
 export function values(result, model) {
-    const { total, adaptive, grid, plain, fitMs, solveMs } = result;
+    const { total, adaptive, grid, plain, smooth, pieces, fitMs, solveMs } = result;
     const text = {
         name: model.name,
         headline: headline(result),
@@ -62,11 +62,13 @@ export function values(result, model) {
         text[name + ".leadNote"] = "of the box width";
     }
     // The built-in objects also have a count of separate pieces.
-    for (const [name, count] of Object.entries(result.pieces ?? {})) {
-        text[name + ".pieces"] = String(count);
+    if (pieces) {
+        for (const name of ["original", "adaptive", "grid"]) {
+            text[name + ".pieces"] = String(pieces[name]);
+        }
     }
-    // The grid fitted for Catmull-Rom interpolation. The saved files do not have it yet.
-    if (!fitMs) text["grid.smooth"] = result.smooth?.near.toFixed(5) ?? "not measured yet";
+    // The grid fitted for Catmull-Rom interpolation. It is only measured for those objects.
+    if (smooth) text["grid.smooth"] = percent(smooth.near) + "%";
     // Only an import is fitted on this device.
     if (fitMs) {
         text.fit = seconds(fitMs);

@@ -111,7 +111,7 @@ function show(result, from) {
         for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
     }
     const ahead = winners(result);
-    $("smooth").hidden = result.smooth?.near == null || Boolean(from.file);
+    $("smooth").hidden = !result.smooth;
     for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
     // An import has no known thin parts and no field file.
     for (const el of all("[data-thin-only]")) el.hidden = !result.total;

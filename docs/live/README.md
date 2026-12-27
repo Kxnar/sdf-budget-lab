@@ -37,6 +37,7 @@ headless Chromium beside a [native decoder](../../tests/live_native.cpp).
   for six objects at 11 budgets. Bytes and counts match exactly and errors within 1e-12.
 - No payload is larger than its budget. The grid is always the largest that fits.
 - The errors and point counts are recomputed in Node from values decoded by native C++.
+  The grid with smoother reading is not in the files, so its numbers are only recorded.
 - Both GPU decoders are read back at every measurement point and compared with the native
   ones. The limit is 0.000002 field units for float32 arithmetic.
 - A mesh is fitted in the browser. Its payloads go through the same checks, and a native fit
@@ -97,8 +98,10 @@ are not an independent test.
 Points kept and pieces depend on how the grid is read as well as on its samples. Catmull-Rom
 interpolation keeps more points and leaves fewer pieces. How it works gives those results from
 a separate study, with a grid that was fitted again for that reading. Its near-surface error
-for the 66 cases has a row in the table, which says "not measured yet" until the records
-have a `smooth` entry.
+for the 66 cases has a row in the table. The solver is lower in 47 of them, by 28% at the
+median over all 66. That grid is lower in the other 19, all at 32 KiB or less, among them the
+orbital rings at 8 KiB that the page opens with. The rows named `smooth` in
+[live_measurements.csv](../../tests/live_measurements.csv) have its other measurements.
 
 Results for the grid also depend on where its samples land. The orbital rings were measured
 at 8 KiB in [12 moved and tilted positions](../../tests/live_positions.csv). The solver kept
@@ -198,7 +201,8 @@ at all.
 `data-value` names: `headline`, `errors`, `name`, `budget`, `adaptive.leaves`, `grid.side`,
 `fit` and `solve` for imports, and `bytes`, `kept`, `near` and `volume` after `adaptive.`,
 `grid.` or `plain.`. `thinParts` is a sentence about the points kept. `grid.smooth` is the
-near-surface error of the grid fitted for Catmull-Rom, with `data-measure="smooth"`.
+near-surface error of the grid fitted for Catmull-Rom as a percentage of the box width, with
+`data-measure="smooth"`. Only the six objects have it.
 
 `original.pieces`, `adaptive.pieces` and `grid.pieces` are only set for the six objects. Put
 them inside `data-source="built-in"`. With `data-measure="pieces"` the method whose count is
@@ -206,8 +210,7 @@ closer to the original's is ahead.
 
 For one large result per method, use `adaptive.lead` and `grid.lead`, with `lead.unit`
 beside the number and `adaptive.leadNote` and `grid.leadNote` below it. They show the error
-near the surface as a percentage of the box width, for every object and budget. The page does
-not use these names yet. Bytes, both errors, thin-part points and pieces must stay visible for
+near the surface as a percentage of the box width, for every object and budget. Bytes, both errors, thin-part points and pieces must stay visible for
 the solver and the grid. An element with `data-measure` set to `kept`, `pieces`, `near`,
 `smooth`, `volume` or `lead` gets `data-winner` set to `adaptive`, `grid` or `tie`. Give both
 winners the same emphasis.

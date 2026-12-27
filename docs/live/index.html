@@ -164,7 +164,9 @@
                     <span data-value="name"></span> was fitted in this browser.
                 </strong>
                 <p class="limits">
-                    Lower error is better. <a href="#how">The grid wins on some measures.</a>
+                    Lower error is better. Near the surface the solver is lower than this grid in
+                    all 66 saved cases and lower than the smoother one in 47.
+                    <a href="#how">Where the grids win</a>
                 </p>
             </aside>
             <p id="error" role="alert" hidden></p>
@@ -222,8 +224,8 @@
                 <p>
                     The page opens on three thin rings at 8 KiB. In 12 moved and tilted positions
                     the solver kept every point inside the rings there. The 8-bit grid kept 56% to
-                    all of them, and the page shows a position near the middle. The solver has the
-                    lower error near the surface in all 66 saved cases. The grid has the lower
+                    all of them, and the page shows a position near the middle. The solver has a
+                    lower error near the surface than this grid in all 66 saved cases. The grid has the lower
                     whole-volume error in 25, including every object at 8 KiB. On the gear at 8 and
                     12 KiB it also keeps more thin-part points. The solver leaves loose pieces
                     around the gear or the cube in 9 of their 22 cases.
@@ -299,12 +301,18 @@
                     number of pieces or holes, or an open edge.
                 </p>
                 <p>
-                    The smoother reading in the results, when available, is the near-surface error
-                    in field units for the grid fitted again for Catmull-Rom interpolation. A grid
-                    whose samples are fitted again for Catmull-Rom has the lowest error near the
-                    surface of the 8-bit grids in that study. Its mean was 0.16% of the box width,
-                    against 0.27% for the trilinear grid and 0.08% for the bricks. The bricks were
-                    lower in all 120 cases, by 66% at the median.
+                    The row for smoother reading shows the error near the surface when the samples
+                    are fitted again for Catmull-Rom interpolation. The solver is lower than that
+                    grid in 47 of the 66 saved cases. The grid is lower in the other 19, all at 32
+                    KiB or less. The orbital rings at 8 KiB are one of them, and there it also keeps
+                    all 768 points.
+                </p>
+                <p>
+                    In the study with 20 other shapes this was the 8-bit grid with the lowest mean
+                    error near the surface. It was 0.16% of the box width, against 0.27% for the
+                    trilinear grid and 0.08% for the bricks. The bricks were lower in all 120 cases,
+                    by 66% at the median. This grid left 86 loose pieces and 15 bad meshes. Over the
+                    whole volume the trilinear grid had the lower mean error of the two.
                 </p>
                 <h2>What the comparison can miss</h2>
                 <p data-source="built-in">

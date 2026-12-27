@@ -7,6 +7,7 @@
 //
 // A file is a four-byte little-endian header length, a JSON header and then, for
 // each budget, the solver's payload and the grid's payload.
+#include "grid_refit.hpp"
 #include "live_scene.hpp"
 #include <fstream>
 #include <iostream>
@@ -57,22 +58,57 @@ template <class Field> std::size_t pieces_of(const Field& f) {
     return pieces([&](Vec3 p) { return f.query(p); });
 }
 
+// The 8-bit grid with the lowest error near the surface in docs/brick-continuous.md. It is
+// read with Catmull-Rom interpolation, and its samples are fitted for that to the points
+// that the solver uses. Only measured, not drawn.
+class SmoothGrid {
+    brick::PackedGrid grid;
+
+    static brick::PackedGrid fit(const Distance& source, const Samples& training, std::size_t cap) {
+        const auto side = brick::PackedGrid::largest(cap, 8);
+        const auto start = decoded_samples(brick::plain_grid(source, side));
+        return {brick::refit_grid(training, start, side, brick::cubic_weights), side, 8};
+    }
+
+  public:
+    SmoothGrid(const Distance& source, const Samples& training, std::size_t cap)
+        : grid(fit(source, training, cap)) {}
+
+    double query(Vec3 p) const {
+        return grid.query_cubic(p);
+    }
+
+    std::string describe(const Probes& probes) const {
+        const auto m = probes.measure(*this);
+        char text[200];
+        std::snprintf(text, sizeof text,
+                      "{\"bytes\":%zu,\"side\":%u,\"kept\":%u,\"near\":%.17g,\"volume\":%.17g}",
+                      grid.bytes(), grid.side(), m.inside, m.near, m.volume);
+        return text;
+    }
+};
+
 void write(const std::string& folder, const std::string& name) {
     const auto found = std::find(names.begin(), names.end(), name);
     if (found == names.end()) {
         throw std::invalid_argument("Unknown object " + name);
     }
     const unsigned id = found - names.begin();
-    Scene scene(shape(id), id);
+    const Shape source = shape(id);
+    Scene scene(source, id);
+    const auto training = training_for(source, id);
     const auto original = pieces(scene.probes.reference);
     std::string header, payloads;
     for (const auto kib : budgets) {
         const auto solution = scene.solve(kib * 1024);
         auto record = solution.record;
         record.back() = ','; // Was the closing brace.
+        const SmoothGrid smooth(source.distance, training, kib * 1024);
+        record += "\"smooth\":" + smooth.describe(scene.probes) + ",";
         record += "\"pieces\":{\"original\":" + std::to_string(original) +
                   ",\"adaptive\":" + std::to_string(pieces_of(solution.field)) +
-                  ",\"grid\":" + std::to_string(pieces_of(solution.grid)) + "}}";
+                  ",\"grid\":" + std::to_string(pieces_of(solution.grid)) +
+                  ",\"smooth\":" + std::to_string(pieces_of(smooth)) + "}}";
         header += (header.empty() ? "[" : ",\n") + record;
         for (const auto* bytes : {&solution.field.payload(), &solution.grid.payload()}) {
             payloads.append(bytes->begin(), bytes->end());

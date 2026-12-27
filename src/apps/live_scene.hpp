@@ -68,6 +68,22 @@ struct Probes {
     }
 };
 
+// The points that a field is fitted to. The settings are those of the brick study: half of
+// the points lie near the surface with noise 0.02. The seed depends on the object.
+inline Samples training_for(const Shape& shape, unsigned id) {
+    auto training =
+        training_points(shape.distance, shape.surface, Codec::training_count, 912711 + id, .02);
+    if (id == mesh_id) {
+        // The noise uses the library's log, whose last bit differs between browser
+        // and native builds. Float coordinates give both the same points.
+        for (auto& s : training) {
+            s.point = {float(s.point.x), float(s.point.y), float(s.point.z)};
+            s.distance = shape.distance(s.point);
+        }
+    }
+    return training;
+}
+
 // Both fields for one budget. The record is JSON with their sizes and measurements,
 // and those of the plain grid. The page reads it from a file or from the worker.
 struct Solution {
@@ -82,18 +98,7 @@ class Scene {
 
     static Codec fit(const Shape& shape, unsigned id, const Progress& progress) {
         progress(0);
-        // The settings of the brick study: half of the points lie near the
-        // surface with noise 0.02. The seed depends on the object.
-        auto training =
-            training_points(shape.distance, shape.surface, Codec::training_count, 912711 + id, .02);
-        if (id == mesh_id) {
-            // The noise uses the library's log, whose last bit differs between browser
-            // and native builds. Float coordinates give both the same points.
-            for (auto& s : training) {
-                s.point = {float(s.point.x), float(s.point.y), float(s.point.z)};
-                s.distance = shape.distance(s.point);
-            }
-        }
+        const auto training = training_for(shape, id);
         progress(.1);
         return Codec(
             shape.distance, training, [&](double done) { progress(.1 + .9 * done); },

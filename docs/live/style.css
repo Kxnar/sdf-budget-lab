@@ -200,7 +200,7 @@ td { justify-self: end; font-weight: 490; white-space: nowrap }
 tbody tr > :nth-child(-n+2) { grid-area: 1 / 1 }
 tbody tr > :nth-child(n+3), #smooth > * { grid-area: 1 / 3 }
 td[data-winner=adaptive][data-value^=adaptive],
-td[data-winner=grid][data-value^=grid]:not([data-measure=smooth]) {
+td[data-winner=grid][data-value^=grid] {
     font-weight: 700;
     box-shadow: inset 0 -.32em var(--yellow);
 }

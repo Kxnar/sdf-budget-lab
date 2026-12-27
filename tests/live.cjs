@@ -15,7 +15,7 @@ const out = path.resolve(process.argv[2]);
 const site = path.join(out, "site");
 const url = "https://example.test/sdf-budget-lab/";
 const names = ["knot", "gear", "orbits", "cube", "spring", "ring"]; // By shape number.
-const methods = ["adaptive", "grid", "plain"];
+const methods = ["adaptive", "grid", "plain", "smooth"];
 const meshId = 6;
 const width = 9; // Values per point in the native .points files.
 const tolerance = 2e-6; // float32 arithmetic on the GPU against double in C++
@@ -321,7 +321,13 @@ async function checkFields(page, files, mesh) {
             assert.equal(record.budget, budget);
             assert.equal(record.grid.bytes, side ** 3 + 8, key);
             assert((side + 1) ** 3 + 8 > budget, key + " has room for a larger grid");
-            methods.forEach((method, k) => {
+            // The smoother grid is only measured, and not for the mesh. It has no payload to
+            // decode.
+            if (id !== meshId) {
+                assert.equal(record.smooth.side, side, key + " smoother grid");
+                assert.equal(record.smooth.bytes, record.grid.bytes, key + " smoother grid");
+            }
+            methods.slice(0, 3).forEach((method, k) => {
                 const m = record[method];
                 const native = recompute(rows, 4 + k);
                 assert(m.bytes <= budget, `${key} ${method} size`);
@@ -367,6 +373,7 @@ async function checkFields(page, files, mesh) {
 
     // The mesh takes longest, so its worker runs beside the other checks.
     const fitted = page.evaluate((args) => window.fitMesh(...args), [meshId, mesh]);
+    fitted.catch(() => {}); // Reported below, after an earlier failure.
     for (const id of files.keys()) {
         await decodeNatively(id, files[id]);
         await page.evaluate((args) => window.loadShape(...args), [id, names[id]]);
@@ -447,7 +454,20 @@ async function checkWords(study) {
         which((c) => c.adaptive.near >= c.grid.near),
         [],
     );
-    says(`lower error near the surface in all ${cases.length} saved cases`);
+    says(`lower error near the surface than this grid in all ${cases.length} saved cases`);
+    const smooth = which((c) => c.smooth.near < c.adaptive.near);
+    assert(smooth.includes("orbits 8") && at8.smooth.kept === at8.total);
+    assert(smooth.every((name) => Number(name.split(" ")[1]) <= 32));
+    says(
+        `lower than that grid in ${cases.length - smooth.length} of the ${cases.length} saved ` +
+            `cases. The grid is lower in the other ${smooth.length}, all at 32 KiB or less.`,
+    );
+    says(
+        `Near the surface the solver is lower than this grid in all ${cases.length} saved ` +
+            `cases and lower than the smoother one in ${cases.length - smooth.length}.`,
+    );
+    assert.equal(winners(at8).smooth, "grid");
+    assert.equal(values(at8, objects.orbits)["grid.smooth"], "0.19%");
     const grid = which((c) => c.grid.volume < c.adaptive.volume);
     assert.equal(grid.filter((name) => name.endsWith(" 8")).length, 6);
     says(`lower whole-volume error in ${grid.length}, including every object at 8 KiB`);
