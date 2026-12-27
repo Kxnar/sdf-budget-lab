@@ -2,9 +2,9 @@
 
 How should you spend 32 KiB to preserve a thin 3D shape?
 
-Clone or download this repository and open `docs/demo/index.html` in a browser to compare
-the ring and a narrow gap at four budgets. It works offline and needs no build. The
-[demo notes](docs/demo/README.md) explain how to regenerate its fields.
+**[Try it in your browser](https://kxnar.github.io/sdf-budget-lab/).** Watch the ring vanish and
+come back as you change the budget. The [demo notes](docs/demo/README.md) explain how to
+regenerate its fields. You can also open `docs/demo/index.html` offline.
 
 A C++17 solver decides where to add detail and how many bits to spend per sample.
 Python experiments measure average error, tail risk and CPU query time.
