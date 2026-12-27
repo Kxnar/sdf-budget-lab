@@ -81,7 +81,7 @@ def targets(cells, pairs):
             hit = wins >= 0.9 * len(pairs) and median(ratios) <= limit
             row.append(f"{wins}/{len(pairs)}, {median(ratios):.2f} · {'hit' if hit else 'miss'}")
         rows.append(row)
-    row = ["No fewer thin parts kept, in total and at 4–8 KiB"]
+    row = ["No fewer points inside thin parts kept, in total and at 4–8 KiB"]
     for rival in RIVALS:
         hit = all(
             total(cells, group, "brick", "kept") >= total(cells, group, rival, "kept")
@@ -120,8 +120,8 @@ def lines(cells, controls, shapes, timing):
         f" {sum(3456 - int(r['hits']) for r in controls) * len(CAPS):,} true misses.\n"
     )
     out.append(
-        "| Method | Volume error | Near error | Thin parts kept | Missed rays | False rays | Bad"
-        " meshes |"
+        "| Method | Volume error | Near error | Points inside thin parts kept | Missed rays | False"
+        " rays | Bad meshes |"
     )
     out.append("| :-- | --: | --: | --: | --: | --: | --: |")
     for method, label in LABELS.items():
@@ -165,8 +165,8 @@ def lines(cells, controls, shapes, timing):
                 out.append(f"| {LABELS[rival]} | {name} | {' | '.join(scores)} |")
     out.append("\n### By budget\n")
     out.append(
-        "| KiB | Method | Volume error | Near error | Thin parts kept | Missed | False | Bad"
-        " meshes |"
+        "| KiB | Method | Volume error | Near error | Points inside thin parts kept | Missed |"
+        " False | Bad meshes |"
     )
     out.append("| --: | :-- | --: | --: | --: | --: | --: | --: |")
     for cap in CAPS:
@@ -184,7 +184,8 @@ def lines(cells, controls, shapes, timing):
         " Wrong rays add misses and false hits.\n"
     )
     out.append(
-        "| Shape | KiB | Volume error | Near error | Thin parts kept | Wrong rays | Bad mesh |"
+        "| Shape | KiB | Volume error | Near error | Points inside thin parts kept | Wrong rays |"
+        " Bad mesh |"
     )
     out.append("| :-- | --: | --: | --: | --: | --: | --: |")
     for shape, cap in pairs:

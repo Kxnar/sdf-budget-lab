@@ -1,25 +1,31 @@
 # Why not just use a plain 8-bit grid?
 
-**On sixteen new shapes at 4 to 128 KiB, brick leaves had lower volume and near-surface
-error than a plain q8 grid of the same size in all 96 cases.** The median ratios were 0.46
-and 0.11. The bricks kept 99.2% of the thin parts and the grid kept 37.2%. They also beat
-the earlier Gauss q8 tree on both errors in all 96 cases. All five targets of the
-[plan](brick-plan.md), committed before any new shape was drawn, were met.
+**Under the same byte limit, brick leaves had lower near-surface error than a q8 grid given
+the same least-squares fit in all 96 cases, by a median of 79%.** The cases are sixteen new
+shapes at six limits from 4 to 128 KiB. All five targets of the [plan](brick-plan.md),
+committed before any test shape was drawn, were met.
+
+Against the plain q8 grid, which stores the distance at each vertex, the bricks had lower
+volume and near-surface error in all 96 cases, with median ratios of 0.46 and 0.11. They
+kept 99.2% of the points inside thin parts and the plain grid kept 37.2%. That measure
+counts known points inside the thin parts whose decoded value is still negative. It does not
+show that a part is whole: in 13 of the 48 thin cases the bricks kept every point and still
+failed the mesh check. The bricks also beat the earlier Gauss q8 tree on both errors in all
+96 cases.
+
+**Fitting explains most of the volume gain.** Giving the grid the bricks' fit closes 89% of the
+gap in mean volume error, from 0.00219 to 0.00126 against the bricks' 0.00115. That fitted
+grid beat the bricks on volume error in 31 of 96 cases, and on the mean at 4 and 8 KiB. It
+kept 72.8% of the points inside thin parts.
 
 **The grid still wins on three things.**
 
-- **Speed.** A scalar query took four to six times as long as on the grid, and three to four
-  times as long as on the Gauss tree.
-- **False hits.** The bricks had 886 false ray hits and the grid had 32. The grid's own
+- **Speed.** A scalar query took four to six times as long as on the plain grid, and three to
+  four times as long as on the Gauss tree.
+- **False hits.** The bricks had 886 false ray hits and the plain grid had 32. The grid's own
   failure is the opposite one: it missed 12,734 rays and the bricks missed 445.
 - **Clean meshes of thick shapes.** The grid passed the mesh check on every thick shape.
   The bricks failed 8 of 48. They won overall, 27 failures to 44, because of the thin shapes.
-
-**Part of the gain is not from adapting.** The bricks are least-squares fitted and the plain
-grid is not. Give the grid the same fit and its mean volume error drops from 0.00219 to
-0.00126, close to the bricks' 0.00115. That fitted grid beat the bricks on volume error in
-31 of 96 cases, and on the mean at 4 and 8 KiB. The bricks kept a lead in near-surface error in
-all 96 cases, with a median ratio of about 0.2, and kept 99.2% of the thin parts against 72.8%.
 
 So use a fitted q8 grid when query time comes first, or when a thick shape needs a clean mesh
 more than the lowest error. Use bricks when thin parts have to survive a small budget.
@@ -47,7 +53,7 @@ over that search space only.
 
 All 16 shapes at all 6 budgets, 96 cases. Errors are means over cases with equal weight. Rays count wrong answers out of 51,936 true hits and 279,840 true misses.
 
-| Method | Volume error | Near error | Thin parts kept | Missed rays | False rays | Bad meshes |
+| Method | Volume error | Near error | Points inside thin parts kept | Missed rays | False rays | Bad meshes |
 | :-- | --: | --: | --: | --: | --: | --: |
 | Bricks | 0.00115 | 0.00129 | 99.16% | 445 | 886 | 27/96 |
 | Plain q8 grid | 0.00219 | 0.01053 | 37.17% | 12,734 | 32 | 44/96 |
@@ -62,7 +68,7 @@ All 16 shapes at all 6 budgets, 96 cases. Errors are means over cases with equal
 | :-- | --: | --: |
 | Lower volume error in ≥90%, median ratio ≤0.85 | 96/96, 0.46 · hit | 96/96, 0.24 · hit |
 | Lower near error in ≥90%, median ratio ≤0.60 | 96/96, 0.11 · hit | 96/96, 0.23 · hit |
-| No fewer thin parts kept, in total and at 4–8 KiB | 99.16% vs 37.17%; 97.47% vs 6.34% · hit | 99.16% vs 84.89%; 97.47% vs 62.66% · hit |
+| No fewer points inside thin parts kept, in total and at 4–8 KiB | 99.16% vs 37.17%; 97.47% vs 6.34% · hit | 99.16% vs 84.89%; 97.47% vs 62.66% · hit |
 | No more wrong rays | 1,331 vs 12,766 · hit | 1,331 vs 4,738 · hit |
 | No more bad meshes | 27 vs 44 · hit | 27 vs 60 · hit |
 
@@ -98,7 +104,7 @@ The same count for surfaces, where ties are common.
 
 ### By budget
 
-| KiB | Method | Volume error | Near error | Thin parts kept | Missed | False | Bad meshes |
+| KiB | Method | Volume error | Near error | Points inside thin parts kept | Missed | False | Bad meshes |
 | --: | :-- | --: | --: | --: | --: | --: | --: |
 | 4 | Bricks | 0.00278 | 0.00347 | 95.19% | 329 | 284 | 10 |
 | 4 | Plain q8 grid | 0.00492 | 0.02401 | 4.28% | 3462 | 20 | 8 |
@@ -129,7 +135,7 @@ The same count for surfaces, where ties are common.
 
 Each entry is bricks / plain q8 grid / Gauss q8. Errors are multiplied by 1,000. Wrong rays add misses and false hits.
 
-| Shape | KiB | Volume error | Near error | Thin parts kept | Wrong rays | Bad mesh |
+| Shape | KiB | Volume error | Near error | Points inside thin parts kept | Wrong rays | Bad mesh |
 | :-- | --: | --: | --: | --: | --: | --: |
 | hoop | 4 | 3.03 / 4.52 / 11.16 | 2.75 / 46.02 / 14.96 | 100.0% / 0.0% / 52.0% | 26 / 124 / 91 | no / yes / yes |
 | hoop | 8 | 1.44 / 2.55 / 8.97 | 1.49 / 30.57 / 8.24 | 100.0% / 0.0% / 85.2% | 13 / 124 / 43 | no / yes / yes |
@@ -251,7 +257,16 @@ Nanoseconds per scalar query, median over shapes. The ratio is the median over s
 
 - The families were picked by hand. The thin ones are 0.035 to 0.09 across in a domain two
   units wide, thinner than most development shapes. The grid's 37% depends on that choice.
-- At 4 KiB the bricks kept 95.2% of the thin parts. The worst was the bubble at 82.4%, then
+- The byte limit is the same, not the size. The grid is the largest cube of samples that fits
+  and used 83 to 98% of the limit. The bricks used all of it.
+- The grid was not unlucky in its position. Shifted by 19 fractions of a cell, it kept 36.8 to
+  37.8% of the points inside thin parts. This is a separate check that is not in the repository.
+- The star was made blunter after the plan and before the final run, as the plan records. A
+  separate rerun with the original star, also not in the repository, still met every target.
+  Both 96 of 96 results held, and the bricks failed 28 meshes instead of 27.
+- Below depth four the brick sides on offer are 1, 2 and 4. The plan says "k up to 4", which
+  wrongly suggests 3 as well.
+- At 4 KiB the bricks kept 95.2% of the points inside thin parts. The worst was the bubble at 82.4%, then
   the frame at 88.6% and the pipe at 93.4%.
 - Leaves are fitted separately, so the field can jump between them. The mesh and ray checks
   see some of those jumps. They do not certify a surface.
