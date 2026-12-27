@@ -166,7 +166,10 @@
                 <p class="limits">
                     Lower error is better. Near the surface the solver is lower than this grid in
                     all 66 saved cases and lower than the smoother one in 47.
-                    <a href="#how">Where the grids win</a>
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
+                        >Where the grids win</a
+                    >
                 </p>
             </aside>
             <p id="error" role="alert" hidden></p>
@@ -302,9 +305,7 @@
                     around a point. Catmull-Rom interpolation blends 64 and is smoother. In a
                     separate study with 20 other shapes at six sizes, the same grids read that way
                     left 47 loose pieces instead of 235 and kept 97.5% of the thin-part points
-                    instead of 83.7%. The bricks left 23 and kept 99.6%. The smoother grids had 12
-                    bad meshes out of 120, fewer than the 17 of the bricks. A bad mesh has a wrong
-                    number of pieces or holes, or an open edge.
+                    instead of 83.7%. The bricks left 23 and kept 99.6%.
                 </p>
                 <p>
                     The row for smoother reading shows the error near the surface when the samples
@@ -314,11 +315,17 @@
                     all 768 points.
                 </p>
                 <p>
-                    In the study with 20 other shapes this was the 8-bit grid with the lowest mean
-                    error near the surface. It was 0.16% of the box width, against 0.27% for the
-                    trilinear grid and 0.08% for the bricks. The bricks were lower in all 120 cases,
-                    by 66% at the median. This grid left 86 loose pieces and 15 bad meshes. Over the
-                    whole volume the trilinear grid had the lower mean error of the two.
+                    A separate study compared the solver with that grid on 42 shapes at six sizes
+                    from 4 to 128 KiB. The six shapes here are among them. It was the 8-bit grid
+                    with the lowest mean error near the surface of the four tested. The solver had a
+                    lower one in 238 of 252 cases, by 61% at the median. The grid was lower in the
+                    other 14, all at 32 KiB or less. In the worst case, the orbital rings at 4 KiB,
+                    the solver had twice its error. The solver's field is also slower to read. Near
+                    the surface a query took 4.5 to 6.6 times as long as on that grid.
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
+                        >When to use which</a
+                    >
                 </p>
                 <h2>What the comparison can miss</h2>
                 <p data-source="built-in">

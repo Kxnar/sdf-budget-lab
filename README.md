@@ -2,16 +2,27 @@
 
 A C++17 solver chooses where to store detail in a 3D signed distance field under a memory budget.
 
-[![A thin ring stored in 8 KiB. The solver keeps it and a plain 8-bit grid loses it.](docs/ray-view.png)](https://kxnar.github.io/sdf-budget-lab/)
+[![A drilled cube stored in 32 KiB by the solver and by an 8-bit grid read in two ways, beside the original.](docs/cube-32KiB.png)](https://kxnar.github.io/sdf-budget-lab/)
 
-[Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/)
+A drilled cube in 32 KiB. The error is the mean near the surface, as a percentage of the width of
+the box around the cube. The cubic grid has the smoother surface, and at 4 and 8 KiB it can have the
+lower error too, on shapes that fill much of the box.
+
+[Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/) · [Build the page](docs/live/README.md)
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
-**Why not just use a plain 8-bit grid?** At equal byte limits from 4 to 128 KiB, small bricks of
-samples had a lower near-surface error than the strongest 8-bit grid tested in 238 of 252 cases, by
-a median of 61%. In the worst case they had twice its error, and they are slower to read.
-[When to use which](docs/brick-continuous.md#when-to-use-which)
+## Why not just use an 8-bit grid?
+
+The solver divides space into bricks. A brick is a small block of samples, and bricks can differ in
+size and in bits per sample, so more bytes can go where the shape is thin or detailed. A grid
+spreads its samples evenly.
+
+At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than the strongest
+8-bit grid tested in 238 of 252 cases, by a median of 61%. That is the cubic grid in the picture. It
+had the lower error in the other 14, all at 32 KiB or less, and in the worst case the bricks had
+twice its error. Bricks are also slower to read. Near the surface a query took 4.5 to 6.6 times as
+long as on the cubic grid. [When to use which](docs/brick-continuous.md#when-to-use-which)
 
 <details>
 <summary>Ring, allocation and error studies</summary>

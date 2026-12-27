@@ -97,8 +97,8 @@ are not an independent test.
 
 Points kept and pieces depend on how the grid is read as well as on its samples. Catmull-Rom
 interpolation keeps more points and leaves fewer pieces. How it works gives those results from
-a separate study, with a grid that was fitted again for that reading. Its near-surface error
-for the 66 cases has a row in the table. The solver is lower in 47 of them, by 28% at the
+the [brick study](../brick-continuous.md). The samples can also be fitted again for that
+reading. The near-surface error of that grid has a row in the table for the 66 cases. The solver is lower in 47 of them, by 28% at the
 median over all 66. That grid is lower in the other 19, all at 32 KiB or less, among them the
 orbital rings at 8 KiB. The rows named `smooth` in
 [live_measurements.csv](../../tests/live_measurements.csv) have its other measurements.

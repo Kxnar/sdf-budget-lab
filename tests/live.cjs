@@ -23,6 +23,35 @@ const load = (name) => import(pathToFileURL(path.join(site, name)));
 
 const read = (name) => fs.readFileSync(path.join(__dirname, name), "utf8").trim().split("\n");
 
+// The general claim on the page and in the README, from the rows of the brick study.
+function checkClaim(says) {
+    const near = new Map();
+    for (const part of ["cells.csv", "development/cells.csv"]) {
+        for (const row of rowsOf("../docs/brick-continuous/follow-up/" + part)) {
+            const key = `${row.shape} ${row.kib}`;
+            near.set(key, { ...near.get(key), [row.method]: Number(row.near_mean), ...row });
+        }
+    }
+    const cases = [...near.values()].map((c) => ({
+        ...c,
+        ratio: c.brick_read_blended / c.refit_cubic_grid_q8,
+    }));
+    cases.sort((a, b) => a.ratio - b.ratio);
+    const lost = cases.filter((c) => c.ratio >= 1);
+    const middle = (cases[cases.length / 2 - 1].ratio + cases[cases.length / 2].ratio) / 2;
+    const cut = Math.round(100 * (1 - middle));
+    const worst = cases.at(-1);
+    assert.equal(new Set(cases.map((c) => c.shape)).size, 42);
+    assert.deepEqual([worst.shape, worst.kib, worst.ratio.toFixed(1)], ["Orbits", "4", "2.0"]);
+    assert(lost.every((c) => c.kib <= 32));
+    const count = `${cases.length - lost.length} of ${cases.length} cases, by`;
+    says(`${count} ${cut}% at the median.`);
+    says(`The grid was lower in the other ${lost.length}, all at 32 KiB or less.`);
+    const readme = read("../README.md").join(" ");
+    assert(readme.includes(`${count} a median of ${cut}%.`), "README claim");
+    assert(readme.includes(`lower error in the other ${lost.length}, all at 32 KiB`), "README");
+}
+
 function rowsOf(name) {
     const [head, ...lines] = read(name);
     const columns = head.split(",");
@@ -466,6 +495,7 @@ async function checkWords(study) {
         `Near the surface the solver is lower than this grid in all ${cases.length} saved ` +
             `cases and lower than the smoother one in ${cases.length - smooth.length}.`,
     );
+    checkClaim(says);
     assert.equal(winners(at8).smooth, "grid");
     assert.equal(values(at8, objects.orbits)["grid.smooth"], "0.19%");
     const grid = which((c) => c.grid.volume < c.adaptive.volume);
