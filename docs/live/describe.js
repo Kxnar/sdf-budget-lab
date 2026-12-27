@@ -7,19 +7,31 @@ export const percent = (error) => (50 * error).toPrecision(2);
 export function headline({ budget, adaptive, grid }) {
     return (
         `At ${budget / 1024} KiB the solver is off by ${percent(adaptive.near)}% of the box width ` +
-        `near the surface, on average. The 8-bit grid is off by ${percent(grid.near)}%.`
+        `near the surface, on average. The trilinear 8-bit grid is off by ${percent(grid.near)}%.`
     );
 }
 
 // About the thin parts of one shape at one size. The grid's share depends on where the
 // shape lies between its samples and on how the grid is read, so claim nothing wider.
-export function thinParts({ total, adaptive, grid }, thin) {
+export function thinParts(result, thin) {
+    return [kept(result, thin), cubicAhead(result)].join(" ").trim();
+}
+
+// The large numbers compare the solver with the trilinear grid only. So say it in the same
+// place when the refitted cubic grid is better than both.
+function cubicAhead({ adaptive, grid, smooth }) {
+    if (!smooth || smooth.near >= Math.min(adaptive.near, grid.near)) return "";
+    const error = percent(smooth.near);
+    return `The refitted cubic grid has the lowest error near the surface, ${error}%.`;
+}
+
+function kept({ total, adaptive, grid }, thin) {
     if (!total) return "";
     const count = adaptive.kept === total ? `all ${total}` : `${adaptive.kept} of ${total}`;
     const points = `${count} test points inside ${thin}`;
     if (adaptive.kept === grid.kept) return `At this size both keep ${points}.`;
     const other = grid.kept === total ? `all ${total}` : grid.kept;
-    return `At this size the solver keeps ${points}. The grid keeps ${other}.`;
+    return `At this size the solver keeps ${points}. The trilinear grid keeps ${other}.`;
 }
 
 export function errors({ adaptive, grid }) {

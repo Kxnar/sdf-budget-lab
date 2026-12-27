@@ -5,7 +5,11 @@ on:
     paths: &paths
       - docs/demo/**
       - docs/live/**
+      - docs/brick-continuous/follow-up/**
+      - README.md
       - src/apps/live*
+      - src/apps/brick_grid.hpp
+      - src/apps/grid_refit.hpp
       - src/core/**
       - include/sdf/**
       - scripts/live/**
@@ -25,6 +29,7 @@ jobs:
           sparse-checkout: |
             docs/live
             docs/demo
+            docs/brick-continuous/follow-up
             src
             include
             scripts/live

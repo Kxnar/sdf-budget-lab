@@ -23,7 +23,7 @@ const builtIn = [
             budget: 32 * 1024,
             text:
                 "In all 12 positions tried, the solver had the lowest error near the surface. " +
-                "Its cube broke in 2 of them, the grid's in 5 and the smoother grid's in 1.",
+                "Its cube broke in 2 of them, the trilinear grid's in 5 and the cubic grid's in 1.",
         },
     },
     {

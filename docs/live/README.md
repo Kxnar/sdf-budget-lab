@@ -37,7 +37,7 @@ headless Chromium beside a [native decoder](../../tests/live_native.cpp).
   for six objects at 11 budgets. Bytes and counts match exactly and errors within 1e-12.
 - No payload is larger than its budget. The grid is always the largest that fits.
 - The errors and point counts are recomputed in Node from values decoded by native C++.
-  The grid with smoother reading is not in the files, so its numbers are only recorded.
+  The refitted cubic grid is not in the files, so its numbers are only recorded.
 - Both GPU decoders are read back at every measurement point and compared with the native
   ones. The limit is 0.000002 field units for float32 arithmetic.
 - A mesh is fitted in the browser. Its payloads go through the same checks, and a native fit
@@ -56,26 +56,28 @@ whose random distributions belong to the C++ standard library. This is why it ne
 
 ## What gets measured
 
-[Scene](../../src/apps/live_scene.hpp) fits each object once, from 131,072 training points,
-half of them near the surface with noise 0.02. The solver divides space with an octree whose
-leaves are bricks: blocks of 1 to 64 cells a side that share their corner samples, stored at
-2 to 8 bits each. It measures many possible bricks and then finds the best set for each
-budget. It splits up to 4,096 cells per level below depth four, for a mesh in the browser
-too. The random seed depends on the object. The fitting points of a mesh are rounded to
-float coordinates, because the logarithm in their noise can differ in the last bit between
-C++ libraries.
+[Scene](../../src/apps/live_scene.hpp) fits each object once, from 131,072 training points, half
+of them near the surface with noise 0.02. The solver divides space with an octree whose leaves are
+bricks: blocks of 1 to 64 cells a side that share their corner samples, stored at 2 to 8 bits
+each. A leaf can also be a plane alone, without samples, like 502 of the 1,387 in the cube at 32
+KiB. For each budget the solver minimises the summed squared error of the leaves at the fitting
+points. Each leaf is measured on its own there, before blending, so the error of the blended field
+is not what it minimises. It splits up to 4,096 cells per level below depth four, for a mesh in
+the browser too. The random seed depends on the object. The fitting points of a mesh are rounded
+to float coordinates, because the logarithm in their noise can differ in the last bit between C++
+libraries.
 
 Near its faces a brick is blended with its neighbours, so the field has no steps. See the
 [brick study](../brick-continuous.md).
 
-The 8-bit grid is the largest cube of 8-bit samples that fits, with one float32 minimum and
-scale for the whole grid. Its samples get the same least-squares fit as the samples in a
-brick. It is read with trilinear interpolation. The plain grid has the same size and stores the exact distance at each sample point,
-rounded to 8 bits. Its numbers are in How it works. Bytes count each packed buffer. They
-leave out solver tables, texture padding, the lowest sample per grid cell and the GPU index
-of the bricks in reach of each place. That index takes 0.5 to 1.4 MB, more than the fields
-themselves. It is made from the payload in a worker, for every budget ahead of time, and every
-value is read from the payload.
+The 8-bit grid is the largest cube of 8-bit samples that fits, with one float32 minimum and scale
+for the whole grid. Its samples get the same least-squares fit as the samples in a brick. It is
+read with trilinear interpolation. The plain grid has the same size and stores the exact distance
+at each sample point, rounded to 8 bits. Its numbers are in How it works. Bytes count each packed
+buffer. They leave out solver tables, texture padding, the lowest sample per grid cell and the GPU
+index of the bricks in reach of each place. That index takes 0.5 to 1.4 MiB in the 66 saved cases,
+more than the fields themselves. It is made from the payload in a worker, for every budget ahead
+of time, and every value is read from the payload.
 
 | Measure | Points |
 |:--|:--|
@@ -96,11 +98,11 @@ leaves loose pieces. The six objects were used while the bricks were being devel
 are not an independent test.
 
 Points kept and pieces depend on how the grid is read as well as on its samples. Catmull-Rom
-interpolation keeps more points and leaves fewer pieces. How it works gives those results from
-the [brick study](../brick-continuous.md). The samples can also be fitted again for that
-reading. The near-surface error of that grid has a row in the table for the 66 cases. The solver is lower in 47 of them, by 28% at the
-median over all 66. That grid is lower in the other 19, all at 32 KiB or less, among them the
-orbital rings at 8 KiB. The rows named `smooth` in
+interpolation keeps more points and leaves fewer pieces. How it works gives those results from the
+[brick study](../brick-continuous.md). The samples can also be fitted again for that reading. The
+near-surface error of this refitted cubic grid has a row in the table for the 66 cases. The solver
+is lower in 47 of them, by 28% at the median over all 66. That grid is lower in the other 19, all
+at 32 KiB or less, among them the orbital rings at 8 KiB. The rows named `smooth` in
 [live_measurements.csv](../../tests/live_measurements.csv) have its other measurements.
 
 Results for the grid also depend on where its samples land. The orbital rings were measured
@@ -108,14 +110,14 @@ at 8 KiB in [12 moved and tilted positions](../../tests/live_positions.csv). The
 all 768 points in each. The grid kept 428 to 768, and all of them in one position. The page
 shows the rings turned by 30° about y, where the grid keeps 640. The median is 606, and 572
 is equally close to it. The original has 4 pieces, and so has the solver in every position.
-With smoother reading the grid also kept all 768 points, and its near-surface error was lower
+The refitted cubic grid also kept all 768 points, and its near-surface error was lower
 than the solver's in all 12.
 
 The cube was measured in the same way at 32 KiB, because the page opens with it. The solver had
 the lower near-surface error than both grids in all 12 positions, and the lower whole-volume
-error in 11. In the page's own position, the first row, the 8-bit grid is lower by 1%. It left
-more than one piece in 5 positions, the smoother grid in 1 and the solver in 2. The page's
-position is one of four where the 8-bit grid left 9 pieces, the most of all. To make the rows
+error in 11. In the page's own position, the first row, the trilinear grid is lower by 1%. It left
+more than one piece in 5 positions, the refitted cubic grid in 1 and the solver in 2. The page's
+position is one of four where the trilinear grid left 9 pieces, the most of all. To make the rows
 again, run
 
 ```sh
@@ -125,16 +127,22 @@ build-live/live_fields positions cube 0 1 2 3 4 5 6 7 8 9 10 11
 
 ## Drawing
 
-Both methods solve for the first value below zero on each ray, so neither can step over a
-thin part. In the grid, the value along a ray is a cubic in each cell. Where bricks are
-blended, the sign of the field is that of a sum of weight times value. Between two bends in the
-weights that sum is a polynomial of degree six. It is written in Bernstein form, where a
-curve lies between its lowest and highest coefficient. A piece whose coefficients are all
-positive has no crossing, and any other is halved until the answer is certain. Rays
-skip the parts of the index where every brick in reach is positive.
+Both methods look for the first value below zero on each ray by solving for it in one piece of the
+ray after another, without sample steps. In the grid, the value along a ray is a cubic in each
+cell. Where bricks are blended, the sign of the field is that of a sum of weight times value.
+Between two bends in the weights that sum is a polynomial of degree six. It is written in
+Bernstein form, where a curve lies between its lowest and highest coefficient. A piece whose
+coefficients are all positive has no crossing. Others are halved until the signs settle where the
+first crossing is. The search has limits. If a part is still open below 1/1000 of its piece, or
+after 64 steps, its start counts as the hit. Values are float32, and lookups are made 0.00001
+units beyond each boundary. The check compares sampled rays, which does not prove that no ray can
+miss. Rays skip the parts of the index where every brick in reach is positive.
 
-This costs more than drawing the grid. On a laptop's integrated Radeon graphics, a full frame
-of the solver's field at 1562 by 1000 pixels took 55 to 95 ms, and the grid's 11 to 17 ms.
+A single query near the surface took 4.5 to 6.6 times as long as on the refitted cubic grid. These
+are medians over 20 shapes at 8, 32 and 128 KiB in the [brick
+study](../brick-continuous.md#after-the-final-test). Drawing costs more too. On a laptop's
+integrated Radeon graphics, a full frame of the solver's field at 1562 by 1000 pixels took 55 to
+95 ms, and the grid's 11 to 17 ms.
 
 [pace.js](pace.js) chooses the size of the picture from measured times. While something moves,
 it draws as many pixels as fit into about 30 frames a second. Then it draws the picture again
@@ -143,8 +151,8 @@ request stops this after the strips under way. Work is handed over slightly earl
 many graphics cards lower their clock when they are idle between frames.
 
 Add `?slow=16` to the address to draw everything 16 times over, which shows what a slower
-graphics card gets. On that laptop, with four other busy processes, dragging the orbital rings at 8 KiB
-gave
+graphics card gets. On that laptop, with four other busy processes, dragging the orbital rings
+at 8 KiB gave
 
 | Address | While dragging | Frames a second | Sharp after letting go |
 |:--|:--|--:|--:|
@@ -210,7 +218,8 @@ at all.
 `data-value` names: `headline`, `errors`, `name`, `budget`, `adaptive.leaves`, `grid.side`,
 `fit` and `solve` for imports, and `bytes`, `kept`, `near` and `volume` after `adaptive.`,
 `grid.` or `plain.`. `thinParts` is a sentence about the points kept. For the cube at 32 KiB it
-is about the 12 positions instead. `grid.smooth` is the
+is about the 12 positions instead. It also says when the refitted cubic grid has the lowest
+near-surface error. `grid.smooth` is the
 near-surface error of the grid fitted for Catmull-Rom as a percentage of the box width, with
 `data-measure="smooth"`. Only the six objects have it.
 
@@ -218,12 +227,12 @@ near-surface error of the grid fitted for Catmull-Rom as a percentage of the box
 them inside `data-source="built-in"`. With `data-measure="pieces"` the method whose count is
 closer to the original's is ahead.
 
-For one large result per method, use `adaptive.lead` and `grid.lead`, with `lead.unit`
-beside the number and `adaptive.leadNote` and `grid.leadNote` below it. They show the error
-near the surface as a percentage of the box width, for every object and budget. Bytes, both errors, thin-part points and pieces must stay visible for
-the solver and the grid. An element with `data-measure` set to `kept`, `pieces`, `near`,
-`smooth`, `volume` or `lead` gets `data-winner` set to `adaptive`, `grid` or `tie`. Give both
-winners the same emphasis.
+For one large result per method, use `adaptive.lead` and `grid.lead`, with `lead.unit` beside the
+number and `adaptive.leadNote` and `grid.leadNote` below it. They show the error near the surface
+as a percentage of the box width, for every object and budget. Bytes, both errors, thin-part
+points and pieces must stay visible for the solver and the grid. An element with `data-measure`
+set to `kept`, `pieces`, `near`, `smooth`, `volume` or `lead` gets `data-winner` set to
+`adaptive`, `grid` or `tie`. Give both winners the same emphasis.
 
 The `html` element carries the state.
 

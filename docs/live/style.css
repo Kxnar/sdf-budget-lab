@@ -462,6 +462,7 @@ details p { margin-block: 14px }
     tbody th, td { justify-self: center; text-align: center }
     tbody tr > th:first-child, #smooth th { grid-column: 2; max-width: none }
     tbody th[aria-hidden] { display: none }
+    #smooth th { white-space: nowrap }
     .wide { display: inline }
     #control { gap: 20px; min-height: 88px }
     .size { flex-direction: column; width: 20%; gap: 0; align-items: start; font-size: 16px }

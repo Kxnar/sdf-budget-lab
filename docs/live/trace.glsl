@@ -13,7 +13,7 @@ float field(vec3 p) {
 }
 
 // The first point on the ray with a value below zero, or -1. Each method has its own
-// search, which solves for the crossing and cannot jump over a thin part.
+// search, which solves for the crossing in each piece of the ray, without sample steps.
 float walk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
     if (useGrid) return gridWalk(origin, ray, inverse, t, end);
     return adaptiveWalk(origin, ray, inverse, t, end);

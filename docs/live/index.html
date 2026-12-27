@@ -79,7 +79,7 @@
                                 <span class="note" data-value="adaptive.leadNote"></span>
                             </th>
                             <th scope="colgroup" colspan="2" data-measure="lead">
-                                <span class="method">8-bit grid</span>
+                                <span class="method">8-bit grid (trilinear)</span>
                                 <span class="note">Average error near the surface</span>
                                 <span class="large"
                                     ><span data-value="grid.lead">—</span
@@ -125,7 +125,7 @@
                             <td data-value="grid.volume" data-measure="volume">—</td>
                         </tr>
                         <tr id="smooth" hidden>
-                            <th scope="row">8-bit grid, smoother reading</th>
+                            <th scope="row">Refitted cubic grid, near surface</th>
                             <td data-value="grid.smooth" data-measure="smooth">—</td>
                         </tr>
                     </tbody>
@@ -164,8 +164,8 @@
                     <span data-value="name"></span> was fitted in this browser.
                 </strong>
                 <p class="limits">
-                    Lower error is better. Near the surface the solver is lower than this grid in
-                    all 66 saved cases and lower than the smoother one in 47.
+                    Lower error is better. Near the surface the solver is lower than the trilinear
+                    grid in all 66 saved cases and lower than the refitted cubic one in 47.
                     <a
                         href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
                         >Where the grids win</a
@@ -227,17 +227,19 @@
                 <p>
                     The page opens on a drilled cube at 32 KiB, straight and centred. The cube was
                     also moved and tilted. In all 12 positions the solver had a lower error near the
-                    surface than both grids. Over the whole volume it was lower in 11. In the
-                    position shown here the 8-bit grid is lower, by 1%. Whether something breaks off
-                    depends on the position. The 8-bit grid left more than one piece in 5 of the 12,
-                    the smoother grid in 1 and the solver in 2. This position is one of four where
-                    the 8-bit grid left 9, the most of all.
+                    surface than the trilinear grid and the refitted cubic one. Over the whole
+                    volume it was lower in 11. In the position shown here the trilinear grid is
+                    lower, by 1%. Whether something breaks off depends on the position. The
+                    trilinear grid left more than one piece in 5 of the 12, the cubic grid in 1 and
+                    the solver in 2. This position is one of four where the trilinear grid left 9,
+                    the most of all.
                 </p>
                 <p>
-                    The solver has a lower error near the surface than this grid in all 66 saved
-                    cases. The grid has the lower whole-volume error in 25, including every object
-                    at 8 KiB. On the gear at 8 and 12 KiB it also keeps more thin-part points. The
-                    solver leaves loose pieces around the gear or the cube in 9 of their 22 cases.
+                    The solver has a lower error near the surface than the trilinear grid in all 66
+                    saved cases. The trilinear grid has the lower whole-volume error in 25,
+                    including every object at 8 KiB. On the gear at 8 and 12 KiB it also keeps more
+                    thin-part points. The solver leaves loose pieces around the gear or the cube in
+                    9 of their 22 cases.
                 </p>
                 <p>
                     These six objects were used to develop the solver. They are not an independent
@@ -247,17 +249,20 @@
                 <p>
                     A signed distance field stores the distance to a surface at each point. Negative
                     values are inside. Both methods here store samples at the corners of small cells
-                    and blend between them. The graphics card reads the packed bytes and draws every
-                    point where the value first drops below zero.
+                    and blend between them. The graphics card reads the packed bytes and looks along
+                    each ray for the first value below zero.
                 </p>
                 <p>
                     The solver is written in C++. It divides space with an octree whose leaves are
                     bricks. A brick is a block of 1 to 64 cells a side that share their corner
                     samples, stored at 2 to 8 bits each. Bricks can have different sizes, so one
-                    brick can cover a large empty part while many small ones follow a thin part. The
-                    solver measures the error of many possible bricks and then picks the set with
-                    the lowest total error under the budget. Here it uses
-                    <span data-value="adaptive.leaves">—</span> bricks. The six objects use the same
+                    brick can cover a large empty part while many small ones follow a thin part. A
+                    leaf can also store a plane alone, without samples. In the cube at 32 KiB, 502
+                    of the 1,387 leaves do. The solver adds up the squared error of each possible
+                    leaf at the fitting points and picks the set with the lowest sum under the
+                    budget. It does this before the leaves are blended, so the blended error is not
+                    what it minimises. Here it uses
+                    <span data-value="adaptive.leaves">—</span> leaves. The six objects use the same
                     settings, and so does an imported mesh.
                 </p>
                 <p data-source="built-in">
@@ -286,13 +291,13 @@
                 </p>
                 <p>
                     Bytes count the packed buffer of each method, without solver memory or GPU
-                    copies. The GPU index alone takes 0.5 to 1.4 MB. It is built from the packed
-                    bytes when the field is loaded. Thin-part points are known points inside the
-                    thin parts of the original shape, mostly on centre lines. The page counts those
-                    that are still inside the stored shape. The count does not check thickness,
-                    breaks between points or extra pieces. Errors are mean absolute differences from
-                    the original at 4,096 points each, across the box and within 0.02 of the
-                    surface. None of these points are used for fitting.
+                    copies. The GPU index alone takes 0.5 to 1.4 MiB in the 66 saved cases. It is
+                    built from the packed bytes when the field is loaded. Thin-part points are known
+                    points inside the thin parts of the original shape, mostly on centre lines. The
+                    page counts those that are still inside the stored shape. The count does not
+                    check thickness, breaks between points or extra pieces. Errors are mean absolute
+                    differences from the original at 4,096 points each, across the box and within
+                    0.02 of the surface. None of these points are used for fitting.
                 </p>
                 <p>
                     The box is the cube that both methods store. It is two units wide, and the shape
@@ -308,11 +313,11 @@
                     instead of 83.7%. The bricks left 23 and kept 99.6%.
                 </p>
                 <p>
-                    The row for smoother reading shows the error near the surface when the samples
-                    are fitted again for Catmull-Rom interpolation. The solver is lower than that
-                    grid in 47 of the 66 saved cases. The grid is lower in the other 19, all at 32
-                    KiB or less. The orbital rings at 8 KiB are one of them, and there it also keeps
-                    all 768 points.
+                    The row for the refitted cubic grid shows the error near the surface when the
+                    samples are fitted again for Catmull-Rom interpolation. The solver is lower than
+                    that grid in 47 of the 66 saved cases. The grid is lower in the other 19, all at
+                    32 KiB or less. The orbital rings at 8 KiB are one of them, and there it also
+                    keeps all 768 points.
                 </p>
                 <p>
                     A separate study compared the solver with that grid on 42 shapes at six sizes
@@ -321,7 +326,8 @@
                     lower one in 238 of 252 cases, by 61% at the median. The grid was lower in the
                     other 14, all at 32 KiB or less. In the worst case, the orbital rings at 4 KiB,
                     the solver had twice its error. The solver's field is also slower to read. Near
-                    the surface a query took 4.5 to 6.6 times as long as on that grid.
+                    the surface a query took 4.5 to 6.6 times as long as on that grid. These are
+                    medians over 20 shapes at 8, 32 and 128 KiB.
                     <a
                         href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
                         >When to use which</a
@@ -353,8 +359,8 @@
                     also moved and tilted at 8 KiB. In all 12 positions the solver kept every point.
                     The 8-bit grid kept 56% to all of them. In one of the 12 positions it kept every
                     point, and in the others it lost some. The page uses one of the two positions
-                    nearest the median, the one where the grid keeps more. The smoother grid also
-                    kept every point, and there its error near the surface was lower than the
+                    nearest the median, the one where the grid keeps more. The refitted cubic grid
+                    also kept every point, and there its error near the surface was lower than the
                     solver's in all 12.
                 </p>
                 <p>

@@ -127,6 +127,26 @@ function checkRecord(files) {
     return study;
 }
 
+// What the page says about leaves without samples and about the size of the GPU index.
+async function checkIndex(says) {
+    const { survey } = await load("codec.js");
+    const sizes = [];
+    for (const [id, results] of (await shipped()).entries()) {
+        for (const [budget, { adaptive }] of results) {
+            const tables = survey(new Uint8Array(adaptive.data));
+            const bytes = Object.values(tables).reduce((sum, t) => sum + t.byteLength, 0);
+            sizes.push(bytes / 2 ** 20);
+            if (names[id] !== "cube" || budget !== 32768) continue;
+            const kinds = tables.leaves.filter((_, i) => i % 2 === 0).map((v) => (v >>> 20) & 255);
+            const planes = kinds.filter((kind) => kind === 1).length;
+            const count = kinds.length.toLocaleString("en-US");
+            says(`In the cube at 32 KiB, ${planes} of the ${count} leaves do.`);
+        }
+    }
+    const [low, high] = [Math.min(...sizes), Math.max(...sizes)].map((size) => size.toFixed(1));
+    says(`The GPU index alone takes ${low} to ${high} MiB in the ${sizes.length} saved cases.`);
+}
+
 function torus() {
     const [n, m] = [40, 12];
     const lines = [];
@@ -350,11 +370,11 @@ async function checkFields(page, files, mesh) {
             assert.equal(record.budget, budget);
             assert.equal(record.grid.bytes, side ** 3 + 8, key);
             assert((side + 1) ** 3 + 8 > budget, key + " has room for a larger grid");
-            // The smoother grid is only measured, and not for the mesh. It has no payload to
+            // The refitted cubic grid is only measured, and not for the mesh. It has no payload to
             // decode.
             if (id !== meshId) {
-                assert.equal(record.smooth.side, side, key + " smoother grid");
-                assert.equal(record.smooth.bytes, record.grid.bytes, key + " smoother grid");
+                assert.equal(record.smooth.side, side, key + " cubic grid");
+                assert.equal(record.smooth.bytes, record.grid.bytes, key + " cubic grid");
             }
             methods.slice(0, 3).forEach((method, k) => {
                 const m = record[method];
@@ -440,11 +460,13 @@ async function checkWords(study) {
     assert.equal(
         headline(orbits.get(8192)),
         "At 8 KiB the solver is off by 0.21% of the box width near the surface, on average. " +
-            "The 8-bit grid is off by 0.41%.",
+            "The trilinear 8-bit grid is off by 0.41%.",
     );
     assert.equal(
         thinParts(orbits.get(8192), objects.orbits.thin),
-        "At this size the solver keeps all 768 test points inside the rings. The grid keeps 640.",
+        "At this size the solver keeps all 768 test points inside the rings. " +
+            "The trilinear grid keeps 640. " +
+            "The refitted cubic grid has the lowest error near the surface, 0.19%.",
     );
     assert.equal(
         thinParts(orbits.get(32768), objects.orbits.thin),
@@ -471,8 +493,10 @@ async function checkWords(study) {
         ...at8,
         adaptive: { ...at8.adaptive, kept: 767 },
         grid: { ...at8.grid, kept: 1 },
+        smooth: undefined,
     };
-    const words = "the solver keeps 767 of 768 test points inside the rings. The grid keeps 1.";
+    const words =
+        "the solver keeps 767 of 768 test points inside the rings. The trilinear grid keeps 1.";
     assert.equal(thinParts(almost, objects.orbits.thin), "At this size " + words);
 
     const cases = study.flatMap((results, id) =>
@@ -483,7 +507,7 @@ async function checkWords(study) {
         which((c) => c.adaptive.near >= c.grid.near),
         [],
     );
-    says(`lower error near the surface than this grid in all ${cases.length} saved cases`);
+    says(`lower error near the surface than the trilinear grid in all ${cases.length} saved cases`);
     const smooth = which((c) => c.smooth.near < c.adaptive.near);
     assert(smooth.includes("orbits 8") && at8.smooth.kept === at8.total);
     assert(smooth.every((name) => Number(name.split(" ")[1]) <= 32));
@@ -492,10 +516,11 @@ async function checkWords(study) {
             `cases. The grid is lower in the other ${smooth.length}, all at 32 KiB or less.`,
     );
     says(
-        `Near the surface the solver is lower than this grid in all ${cases.length} saved ` +
-            `cases and lower than the smoother one in ${cases.length - smooth.length}.`,
+        `Near the surface the solver is lower than the trilinear grid in all ${cases.length} saved ` +
+            `cases and lower than the refitted cubic one in ${cases.length - smooth.length}.`,
     );
     checkClaim(says);
+    await checkIndex(says);
     assert.equal(winners(at8).smooth, "grid");
     assert.equal(values(at8, objects.orbits)["grid.smooth"], "0.19%");
     const grid = which((c) => c.grid.volume < c.adaptive.volume);
@@ -552,30 +577,30 @@ async function checkWords(study) {
     assert.equal(
         triedText,
         `In all ${cube.length} positions tried, the solver had the lowest error near the ` +
-            `surface. Its cube broke in ${broken("solver")} of them, the grid's in ` +
-            `${broken("grid")} and the smoother grid's in ${broken("smooth")}.`,
+            `surface. Its cube broke in ${broken("solver")} of them, the trilinear grid's in ` +
+            `${broken("grid")} and the cubic grid's in ${broken("smooth")}.`,
     );
     says(
-        `In all ${cube.length} positions the solver had a lower error near the surface than both ` +
-            `grids. Over the whole volume it was lower in ${lowest("volume")}.`,
+        `In all ${cube.length} positions the solver had a lower error near the surface than the ` +
+            `trilinear grid and the refitted cubic one. Over the whole volume it was lower in ${lowest("volume")}.`,
     );
     assert.equal(lowest("volume"), 11);
     assert(+cube[0].grid_volume < +cube[0].solver_volume);
     const lead = Math.round(100 * (1 - cube[0].grid_volume / cube[0].solver_volume));
-    says(`In the position shown here the 8-bit grid is lower, by ${lead}%.`);
+    says(`In the position shown here the trilinear grid is lower, by ${lead}%.`);
     says(
-        `The 8-bit grid left more than one piece in ${broken("grid")} of the ${cube.length}, the ` +
-            `smoother grid in ${broken("smooth")} and the solver in ${broken("solver")}.`,
+        `The trilinear grid left more than one piece in ${broken("grid")} of the ${cube.length}, the ` +
+            `cubic grid in ${broken("smooth")} and the solver in ${broken("solver")}.`,
     );
     const most = Math.max(...cube.map((row) => +row.grid_pieces));
     assert.equal(+cube[0].grid_pieces, most);
     assert.equal(cube.filter((row) => +row.grid_pieces === most).length, 4);
-    says(`one of four where the 8-bit grid left ${most}, the most of all`);
+    says(`one of four where the trilinear grid left ${most}, the most of all`);
     const positions = tried.filter((row) => row.object === "orbits");
     assert(positions.every((row) => row.smooth_kept === row.total));
     assert(positions.every((row) => +row.smooth_near < +row.solver_near));
     says(
-        "The smoother grid also kept every point, and there its error near the surface was " +
+        "The refitted cubic grid also kept every point, and there its error near the surface was " +
             `lower than the solver's in all ${positions.length}.`,
     );
     const kept = positions.map((row) => Number(row.grid_kept));

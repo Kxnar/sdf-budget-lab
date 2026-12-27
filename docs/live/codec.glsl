@@ -189,7 +189,8 @@ float polynomial(float c[7], float x) {
 
 // The first fraction where the polynomial drops below zero, or -1. The curve lies
 // between its lowest and highest coefficient, and it has at most as many roots as the
-// coefficients have changes of sign. A part with neither answer is halved.
+// coefficients have changes of sign. A part with neither answer is halved. If one is still
+// open below 1/1000 of the piece, or after 64 steps, its start counts as the answer.
 float firstBelow(float c[7]) {
     float from = 0., size = 1.;
     float part[7] = c;
@@ -224,7 +225,8 @@ float firstBelow(float c[7]) {
 // Between two bends, the weights along the ray are products of straight lines and each
 // leaf is one trilinear cell. The sum of weight times value is then a polynomial
 // of degree six. It has the sign of the field, because the total weight is positive. So
-// the search needs no steps along the ray and cannot jump over a thin part.
+// the search takes no sample steps along the ray. It is limited by float arithmetic, a
+// distance of 1e-5 at boundaries and the cutoffs in firstBelow.
 float adaptiveWalk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
     vec3 ahead = step(0., ray);
     for (int piece = 0; piece < 2048 && t < end; ++piece) {
