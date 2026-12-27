@@ -313,3 +313,9 @@ its path at that commit. The
 reorganisation. See [AGENTS.md](AGENTS.md) for the pre-commit hook and contributor guidance.
 
 </details>
+
+## Licence
+
+The code and documentation use the [MIT licence](LICENSE). Meshes used in the studies keep
+their authors' licences, listed in the [mesh report](docs/generalization-v2/final/report.md)
+and the [v1 protocol](docs/generalization-protocol.md).
