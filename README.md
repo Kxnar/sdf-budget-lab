@@ -2,7 +2,7 @@
 
 A C++17 solver chooses where to store detail in a 3D signed distance field under a memory budget.
 
-[![Trefoil knot coloured by the bytes spent in each region](docs/ray-view.png)](https://kxnar.github.io/sdf-budget-lab/)
+[![A thin ring stored in 8 KiB. The solver keeps it and a plain 8-bit grid loses it.](docs/ray-view.png)](https://kxnar.github.io/sdf-budget-lab/)
 
 [Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/)
 
