@@ -49,6 +49,24 @@ Corners coefficients(const Distance& oracle, Box box, LeafFit mode) {
     return result;
 }
 
+// Correct signs before encoding. Only a mixed-sign cell can interpolate a
+// crossing once its corner signs agree, so limit downward bias there.
+Corners guarded(const Distance& oracle, Box box) {
+    auto fit = coefficients(oracle, box, LeafFit::gauss);
+    const auto vertices = coefficients(oracle, box, LeafFit::vertices);
+    const auto bounds = std::minmax_element(vertices.begin(), vertices.end());
+    const bool crossing = *bounds.first < 0 && *bounds.second >= 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        if ((fit[i] < 0) != (vertices[i] < 0)) {
+            fit[i] = vertices[i];
+        }
+        if (crossing) {
+            fit[i] = std::max(fit[i], vertices[i] - 0.25f * std::abs(vertices[i]));
+        }
+    }
+    return fit;
+}
+
 void evaluate(PrecisionTree& tree, Cell& cell, const Samples& fit) {
     auto& spatial = tree.spatial.nodes[cell.node];
     auto& node = tree.nodes[cell.node];
@@ -82,7 +100,7 @@ void evaluate(PrecisionTree& tree, Cell& cell, const Samples& fit) {
 PrecisionTree PrecisionTree::sparse(const Distance& oracle, const Samples& fit, unsigned depth,
                                     std::size_t parents_per_level, LeafFit mode, Box box) {
     if (depth < 6 || depth > 8 || parents_per_level == 0 || parents_per_level > 4096 ||
-        (mode != LeafFit::vertices && mode != LeafFit::gauss)) {
+        (mode != LeafFit::vertices && mode != LeafFit::gauss && mode != LeafFit::guarded)) {
         throw std::invalid_argument("Invalid sparse refinement settings");
     }
     // The root keeps the standard vertex fit and validates the domain and all samples.
@@ -119,9 +137,11 @@ PrecisionTree PrecisionTree::sparse(const Distance& oracle, const Samples& fit, 
             for (unsigned c = 0; c < 8; ++c) {
                 const Box child = parent.box.child(c);
                 auto& sn = tree.spatial.nodes[first + c];
-                sn.field.values = coefficients(oracle, child, mode);
-                tree.spatial.oracle_calls += 8;
-                tree.spatial.physical_oracle_calls += 8;
+                sn.field.values = mode == LeafFit::guarded ? guarded(oracle, child)
+                                                           : coefficients(oracle, child, mode);
+                const unsigned calls = mode == LeafFit::guarded ? 16 : 8;
+                tree.spatial.oracle_calls += calls;
+                tree.spatial.physical_oracle_calls += calls;
                 next.push_back({first + c, child, std::move(groups[c])});
                 evaluate(tree, next.back(), fit);
             }

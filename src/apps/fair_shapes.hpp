@@ -28,6 +28,53 @@ inline double segment(double x, double y, double dx, double dy) {
     return length(x - t * dx, y - t * dy);
 }
 
+inline void transform(std::mt19937_64& rng, std::array<Vec3, 3>& axes, Vec3& shift) {
+    for (int i = 0; i < 3; ++i) {
+        double angle = 2 * pi * unit(rng);
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        for (auto& axis : axes) {
+            const double j0 = axis[j], k0 = axis[k];
+            axis[j] = j0 * std::cos(angle) - k0 * std::sin(angle);
+            axis[k] = j0 * std::sin(angle) + k0 * std::cos(angle);
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        shift[i] = .16 * unit(rng) - .08;
+    }
+}
+
+inline void validate_distance(const Oracle& shape, unsigned seed, Vec3 inside, std::ostream& out) {
+    std::mt19937_64 rng(seed);
+    auto point = [&] { return Box{}.point({unit(rng), unit(rng), unit(rng)}); };
+    std::vector<Vec3> cloud(131072);
+    double zero = 0, gap = 0;
+    for (auto& p : cloud) {
+        p = shape.surface(rng);
+        zero = std::max(zero, std::abs(shape.distance(p)));
+    }
+    for (int i = 0; i < 128; ++i) {
+        const auto p = point();
+        double best = 10;
+        for (auto q : cloud) {
+            best = std::min(best, dot(p - q, p - q));
+        }
+        gap = std::max(gap, std::abs(std::sqrt(best) - std::abs(shape.distance(p))));
+    }
+    int good = 0;
+    for (int i = 0; i < 4096; ++i) {
+        auto p = point();
+        Vec3 gradient;
+        for (int k = 0; k < 3; ++k) {
+            Vec3 delta{};
+            delta[k] = 1e-6;
+            gradient[k] = (shape.distance(p + delta) - shape.distance(p - delta)) / 2e-6;
+        }
+        good += std::abs(norm(gradient) - 1) < 1e-4;
+    }
+    const bool signs = shape.distance(inside) < 0 && shape.distance({1, 1, 1}) > 0;
+    out << zero << ',' << gap << ',' << good << ',' << signs;
+}
+
 class Shape final : public Oracle {
     int id;
     std::unique_ptr<Oracle> old;
@@ -179,18 +226,7 @@ class Shape final : public Oracle {
             return;
         }
         std::mt19937_64 rng(691731 + id);
-        for (int i = 0; i < 3; ++i) {
-            double angle = 2 * pi * unit(rng);
-            const int j = (i + 1) % 3, k = (i + 2) % 3;
-            for (auto& axis : axes) {
-                const double j0 = axis[j], k0 = axis[k];
-                axis[j] = j0 * std::cos(angle) - k0 * std::sin(angle);
-                axis[k] = j0 * std::sin(angle) + k0 * std::cos(angle);
-            }
-        }
-        for (int i = 0; i < 3; ++i) {
-            shift[i] = .16 * unit(rng) - .08;
-        }
+        transform(rng, axes, shift);
     }
 
     Vec3 world(Vec3 p) const {
@@ -211,36 +247,8 @@ class Shape final : public Oracle {
     }
 
     void validate(std::ostream& out) const {
-        std::mt19937_64 rng(93241 + id);
-        auto point = [&] { return Box{}.point({unit(rng), unit(rng), unit(rng)}); };
-        std::vector<Vec3> cloud(131072);
-        double zero = 0, gap = 0;
-        for (auto& p : cloud) {
-            p = surface(rng);
-            zero = std::max(zero, std::abs(distance(p)));
-        }
-        for (int i = 0; i < 128; ++i) {
-            const auto p = point();
-            double best = 10;
-            for (auto q : cloud) {
-                best = std::min(best, dot(p - q, p - q));
-            }
-            gap = std::max(gap, std::abs(std::sqrt(best) - std::abs(distance(p))));
-        }
-        int good = 0;
-        for (int i = 0; i < 4096; ++i) {
-            auto p = point();
-            Vec3 gradient;
-            for (int k = 0; k < 3; ++k) {
-                Vec3 delta{};
-                delta[k] = 1e-6;
-                gradient[k] = (distance(p + delta) - distance(p - delta)) / 2e-6;
-            }
-            good += std::abs(norm(gradient) - 1) < 1e-4;
-        }
         const double inside = id == 1 ? .55 : id == 3 ? .32 : id == 8 ? .28 : id == 10 ? .455 : 0.;
-        const bool signs = distance(world({inside, 0, 0})) < 0 && distance({1, 1, 1}) > 0;
-        out << zero << ',' << gap << ',' << good << ',' << signs;
+        validate_distance(*this, 93241 + id, world({inside, 0, 0}), out);
     }
 };
 } // namespace fair

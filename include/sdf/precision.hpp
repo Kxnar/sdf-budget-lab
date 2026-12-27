@@ -26,7 +26,9 @@ struct RefinementCandidate {
 
 // Gauss fits the trilinear coefficients at eight interior points. The retained
 // values are then extrapolated vertex coefficients, not vertex samples.
-enum class LeafFit { vertices, gauss };
+// Guarded also samples the eight vertices to repair sign disagreements and
+// limit negative extrapolation before encoding. No continuity guarantee.
+enum class LeafFit { vertices, gauss, guarded };
 
 struct PrecisionTree {
     CandidateTree spatial;

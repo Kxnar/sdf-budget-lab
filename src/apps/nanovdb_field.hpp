@@ -23,10 +23,12 @@ inline void require(bool ok, const char* error) {
 }
 
 // Build both encodings from the same analytic level set, with the same zero alignment.
-inline std::unique_ptr<Source> level_set(const Oracle& oracle, int n) {
+inline std::unique_ptr<Source> level_set(const Oracle& oracle, int n, double minimum_support = 0) {
     require(n >= 16 && n <= 256 && n % 4 == 0, "Invalid grid resolution");
     const double h = 2.0 / n;
-    auto grid = std::make_unique<Source>(float(3 * h));
+    // Every corner of a containing cube lies within sqrt(3) h of its query.
+    const double band = std::max(3 * h, minimum_support + std::sqrt(3.) * h);
+    auto grid = std::make_unique<Source>(float(band));
     grid->setTransform(h, nv::Vec3d(-1.0));
     {
         auto writer = grid->getWriteAccessor();
@@ -34,7 +36,7 @@ inline std::unique_ptr<Source> level_set(const Oracle& oracle, int n) {
             for (int j = 0; j <= n; ++j) {
                 for (int k = 0; k <= n; ++k) {
                     const double d = oracle.distance({i * h - 1, j * h - 1, k * h - 1});
-                    if (std::abs(d) < 3 * h) {
+                    if (std::abs(d) < band) {
                         writer.setValue(nv::Coord(i, j, k), float(d));
                     }
                 }
