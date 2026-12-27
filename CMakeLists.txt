@@ -17,6 +17,7 @@ endfunction()
 add_library(sdf_core
   src/core/allocation.cpp
   src/core/brick.cpp
+  src/core/brick_reader.cpp
   src/core/brick_solver.cpp
   src/core/field.cpp
   src/core/metrics.cpp
@@ -163,6 +164,8 @@ if(BUILD_TESTING)
   sdf_test(sdf_precision_tests test_precision.cpp sdf_core sdf_precision_correctness)
   sdf_test(sdf_brick_tests test_brick.cpp sdf_core sdf_brick_correctness)
   sdf_test(sdf_brick_solver_tests test_brick_solver.cpp sdf_core sdf_brick_solver_correctness)
+  sdf_test(sdf_brick_grid_tests test_brick_grid.cpp sdf_core sdf_brick_grid_correctness)
+  target_include_directories(sdf_brick_grid_tests PRIVATE src/apps)
   sdf_test(sdf_tail_tests test_tail.cpp sdf_core sdf_tail_correctness)
   sdf_test(sdf_robust_tests test_robust.cpp sdf_core sdf_robust_correctness)
   sdf_test(sdf_generalization_tests test_generalization.cpp sdf_core sdf_generalization_correctness)

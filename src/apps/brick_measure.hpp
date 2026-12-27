@@ -46,24 +46,19 @@ struct Reference {
     }
 };
 
-// Each round times both fields back to back and swaps their order. Writes the
-// two medians in ns per query, then the median, 10th and 90th percentile ratio.
+// Each round runs both back to back and swaps their order. Each returns its ns per
+// query. Writes the two medians, then the median, 10th and 90th percentile ratio.
 template <class Ours, class Theirs>
-void time_pair(std::ostream& out, const Ours& ours, const Theirs& theirs, const Samples& points) {
+void time_rounds(std::ostream& out, const Ours& ours, const Theirs& theirs) {
     constexpr int rounds = 30;
     std::vector<double> a, b, ratio;
-    warm_queries(ours, points);
-    warm_queries(theirs, points);
+    ours();
+    theirs();
     for (int k = 0; k < rounds; ++k) {
         double first = 0, second = 0;
-        volatile double sink = 0;
         for (int half : {k % 2, 1 - k % 2}) {
-            const auto batch =
-                half ? measure_query_batch(theirs, points) : measure_query_batch(ours, points);
-            (half ? second : first) = batch.ns_per_query;
-            sink = batch.checksum;
+            (half ? second : first) = half ? theirs() : ours();
         }
-        (void)sink;
         a.push_back(first);
         b.push_back(second);
         ratio.push_back(first / second);
@@ -74,6 +69,21 @@ void time_pair(std::ostream& out, const Ours& ours, const Theirs& theirs, const 
     };
     out << at(a, .5) << ',' << at(b, .5) << ',' << at(ratio, .5) << ',' << at(ratio, .1) << ','
         << at(ratio, .9) << '\n';
+}
+
+// Times one query at a time.
+template <class Query> auto single(const Query& query, const Samples& points) {
+    return [&query, &points] {
+        const auto batch = measure_query_batch(query, points);
+        volatile double sink = batch.checksum;
+        (void)sink;
+        return batch.ns_per_query;
+    };
+}
+
+template <class Ours, class Theirs>
+void time_pair(std::ostream& out, const Ours& ours, const Theirs& theirs, const Samples& points) {
+    time_rounds(out, single(ours, points), single(theirs, points));
 }
 
 // Runs work(i) for i below count on worker threads, then rethrows any failure.

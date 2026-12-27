@@ -508,35 +508,6 @@ BrickField::BrickField(std::vector<unsigned char> payload, Box domain)
     reject(end != data_.size());
 }
 
-inline double BrickField::leaf_value(std::size_t at, unsigned char kind, Vec3 u,
-                                     double width) const {
-    const auto& layout = layouts()[kind];
-    const auto header = read_header(&data_[at], layout, scale_, width);
-    double value = header.plane(u);
-    if (layout.cells) {
-        const unsigned char* codes = &data_[at + layout.header];
-        const unsigned mask = (1u << layout.bits) - 1;
-        // Two neighbours span at most 23 bits. Near the end of the payload, read
-        // only the bytes they touch.
-        const std::size_t left = data_.size() - (at + layout.header);
-        const auto pair = [&](std::uint32_t i) {
-            const std::size_t bit = std::size_t(i) * layout.bits, first = bit / 8;
-            std::uint32_t word = 0;
-            if (first + 4 <= left) {
-                word = read32(codes + first);
-            } else {
-                for (std::size_t b = first; b < left; ++b) {
-                    word |= std::uint32_t(codes[b]) << (8 * (b - first));
-                }
-            }
-            word >>= bit % 8;
-            return std::pair<double, double>(int(word & mask), int((word >> layout.bits) & mask));
-        };
-        value += header.step * Stencil(u, layout.cells).blend(pair);
-    }
-    return value;
-}
-
 double BrickField::query(Vec3 p) const {
     if (!domain_.contains(p)) {
         throw std::out_of_range("Query outside brick domain");
@@ -556,21 +527,8 @@ double BrickField::query(Vec3 p) const {
         kind = kinds[child];
         width *= .5;
     }
-    return leaf_value(at, kind, u, width);
+    return leaf_value(data_, at, kind, u, scale_, width);
 }
-
-// How far a node reaches past its faces, in units of its own width. A leaf below
-// a branch is at most half as wide.
-constexpr std::array<double, 256> make_reach() {
-    std::array<double, 256> t{};
-    t[brick_branch] = blend_reach / 2;
-    for (unsigned kind = plane_kind; kind < kind_count; ++kind) {
-        t[kind] = blend_reach / std::max(1u, layout_table[kind].cells);
-    }
-    return t;
-}
-
-constexpr auto reach_table = make_reach();
 
 // Add every leaf in reach of the point below this node. The point is in the
 // node's own coordinates and may lie just outside it. The recursion is at most
@@ -616,7 +574,7 @@ void BrickField::gather(Vec3 u, double width, std::size_t at, unsigned char kind
         weight *= std::clamp(.5 + std::min(u[k], 1 - u[k]) * slope, 0., 1.);
     }
     if (weight > 0) {
-        sum += weight * leaf_value(at, kind, u, width);
+        sum += weight * leaf_value(data_, at, kind, u, scale_, width);
         total += weight;
     }
 }

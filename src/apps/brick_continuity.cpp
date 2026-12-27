@@ -3,7 +3,10 @@
 #include "brick_grid.hpp"
 #include "brick_measure.hpp"
 #include "brick_panel.hpp"
+#include "grid_refit.hpp"
+#include "sdf/brick_reader.hpp"
 #include "sdf/brick_solver.hpp"
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -14,6 +17,12 @@ namespace {
 constexpr std::array<std::size_t, 6> caps{4, 8, 16, 32, 64, 128};
 constexpr std::size_t pool = 131072, probes = 32768;
 constexpr std::uint64_t panel_seed = 50318827, trial_seed = 118202, used_seed = 7204519;
+
+const std::string cells_header =
+    std::string("shape,kib,method,bytes") + measure_header +
+    ",loose,jump_median,jump_p95,jump_max,step_median,step_p95,step_max\n";
+constexpr const char* speed_header =
+    "shape,kib,points,ours,rival,ours_ns,rival_ns,ratio,ratio_p10,ratio_p90\n";
 
 // Seeds of the fitting points, then of the volume and near-surface probes.
 struct Case {
@@ -91,6 +100,23 @@ Faces faces(const Distance& f, const Distance& truth, const BrickField& bricks) 
     return result;
 }
 
+// One line of cells.csv. The field must fit in the limit.
+void report(std::ostream& out, const Case& c, const Reference& reference, std::size_t kib,
+            const char* method, std::size_t bytes, const Distance& f, const BrickField* bricks) {
+    if (bytes > 1024 * kib) {
+        throw std::logic_error("Cap exceeded");
+    }
+    out << c.solid.name << ',' << kib << ',' << method << ',' << bytes;
+    const auto mesh = reference.measure(out, f);
+    out << ',' << std::max(0, mesh.components - reference.mesh.components);
+    if (bricks) {
+        faces(f, c.solid.distance, *bricks).write(out);
+    } else {
+        out << ",,,,,,";
+    }
+    out << '\n';
+}
+
 Result evaluate(const Case& c) {
     Result result;
     std::ostringstream cells, control;
@@ -125,32 +151,20 @@ Result evaluate(const Case& c) {
         // Query the decoded payloads, not the objects that wrote them.
         kept.bricks = std::make_shared<BrickField>(before.solve(cap).field.payload());
         kept.blended = std::make_shared<BrickField>(after.solve(cap).field.payload());
-        const auto report = [&](const char* method, std::size_t bytes, const Distance& f,
-                                const BrickField* bricks) {
-            if (bytes > cap) {
-                throw std::logic_error("Cap exceeded");
-            }
-            cells << c.solid.name << ',' << caps[i] << ',' << method << ',' << bytes;
-            const auto mesh = reference.measure(cells, f);
-            cells << ',' << std::max(0, mesh.components - reference.mesh.components);
-            if (bricks) {
-                faces(f, truth, *bricks).write(cells);
-            } else {
-                cells << ",,,,,,";
-            }
-            cells << '\n';
+        const auto row = [&](const char* method, std::size_t bytes, const Distance& f,
+                             const BrickField* bricks) {
+            report(cells, c, reference, caps[i], method, bytes, f, bricks);
         };
-        report(
+        row(
             "blended", kept.blended->payload_bytes(),
             [&](Vec3 p) { return kept.blended->query_blended(p); }, kept.blended.get());
-        report(
+        row(
             "brick", kept.bricks->payload_bytes(), [&](Vec3 p) { return kept.bricks->query(p); },
             kept.bricks.get());
-        report(
+        row(
             "fitted_grid_q8", kept.fitted->bytes(), [&](Vec3 p) { return kept.fitted->query(p); },
             nullptr);
-        report(
-            "grid_q8", kept.plain->bytes(), [&](Vec3 p) { return kept.plain->query(p); }, nullptr);
+        row("grid_q8", kept.plain->bytes(), [&](Vec3 p) { return kept.plain->query(p); }, nullptr);
     }
     result.cells = cells.str();
     result.control = control.str();
@@ -168,6 +182,256 @@ void time_fields(std::ostream& out, const std::string& name, const Result& r) {
             out << name << ',' << caps[i] << ',' << kind << ",fitted_grid_q8,";
             time_pair(out, ours, [&](Vec3 p) { return f.fitted->query(p); }, *points);
         }
+    }
+}
+
+// The points of a mesher that skips empty space: blocks of 8^3 nodes of a 129^3
+// grid with a node within 0.02 of the surface. Only the middle ones are kept.
+Samples mesh_points(const Distance& truth) {
+    constexpr int side = 129, block = 8;
+    Samples result;
+    for (int b = 0; b < 16 * 16 * 16; ++b) {
+        const std::array<int, 3> at{b % 16 * block, b / 16 % 16 * block, b / 256 * block};
+        Samples nodes;
+        bool near = false;
+        for (int i = 0; i < block * block * block; ++i) {
+            const auto x = [&](int k, int step) { return 2. * (at[k] + step) / (side - 1) - 1; };
+            const Vec3 p{x(0, i % block), x(1, i / block % block), x(2, i / (block * block))};
+            nodes.push_back({p, truth(p)});
+            near |= std::abs(nodes.back().distance) < .02;
+        }
+        if (near) {
+            result.insert(result.end(), nodes.begin(), nodes.end());
+        }
+    }
+    const std::size_t kept = std::min(probes, result.size()), from = (result.size() - kept) / 2;
+    return {result.begin() + std::ptrdiff_t(from), result.begin() + std::ptrdiff_t(from + kept)};
+}
+
+struct Speed {
+    std::array<std::pair<const char*, Samples>, 3> points;
+    std::array<std::shared_ptr<BrickField>, caps.size()> bricks;
+    std::array<std::shared_ptr<PackedGrid>, caps.size()> grids;
+};
+
+Speed prepare_speed(const Case& c) {
+    const auto& truth = c.solid.distance;
+    const Sampler sampler(c.solid);
+    Speed result;
+    result.points = {{{"volume", sample_queries(sampler, probes, c.seed + 10000, 0, .02)},
+                      {"near", sampler.band(probes, c.seed + 20000)},
+                      {"mesh", mesh_points(truth)}}};
+    BrickOptions options;
+    options.ordered_ties = true;
+    BrickSolver solver(truth, sample_queries(sampler, pool, c.seed, .5, .02), options);
+    for (std::size_t i = 1; i < caps.size(); i += 2) {
+        const auto cap = caps[i] * 1024;
+        const auto side = PackedGrid::largest(cap, 8);
+        result.bricks[i] = std::make_shared<BrickField>(solver.solve(cap).field.payload());
+        result.grids[i] =
+            std::make_shared<PackedGrid>(fit_brick_samples(truth, {}, side - 1), side, 8);
+    }
+    return result;
+}
+
+double seconds_now() {
+    using clock = std::chrono::steady_clock;
+    return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
+}
+
+// Times BrickReader against the plain decoder and the grid, one point at a time and
+// in batches, after checking that it returns the same bits.
+void time_reader(std::ostream& out, std::ostream& index, const std::string& name, const Speed& s) {
+    for (std::size_t i = 1; i < caps.size(); i += 2) {
+        const auto& bricks = *s.bricks[i];
+        const auto& grid = *s.grids[i];
+        std::vector<double> build;
+        for (int k = 0; k < 15; ++k) {
+            const double start = seconds_now();
+            const BrickReader made(bricks);
+            build.push_back(1e6 * (seconds_now() - start));
+        }
+        std::sort(build.begin(), build.end());
+        const BrickReader reader(bricks);
+        index << name << ',' << caps[i] << ',' << bricks.payload_bytes() << ','
+              << reader.index_bytes() << ',' << build[build.size() / 2] << '\n';
+        for (const auto& [kind, samples] : s.points) {
+            std::vector<Vec3> points;
+            for (const auto& sample : samples) {
+                points.push_back(sample.point);
+            }
+            const std::size_t n = points.size();
+            std::vector<double> values(n);
+            const auto before = [&](Vec3 p) { return bricks.query_blended(p); };
+            const auto after = [&](Vec3 p) { return reader.query_blended(p); };
+            const auto first = [&](Vec3 p) { return bricks.query(p); };
+            const auto rival = [&](Vec3 p) { return grid.query(p); };
+            const auto batch = [&](const auto& field) {
+                return [&] {
+                    const double start = seconds_now();
+                    if constexpr (std::is_same_v<std::decay_t<decltype(field)>, PackedGrid>) {
+                        field.query(points.data(), values.data(), n);
+                    } else {
+                        field.query_blended(points.data(), values.data(), n);
+                    }
+                    return 1e9 * (seconds_now() - start) / double(n);
+                };
+            };
+            const auto matches = [&](const auto& expected) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    const double value = expected(points[k]);
+                    if (std::memcmp(&value, &values[k], sizeof value) != 0) {
+                        throw std::logic_error("Batch and single values differ");
+                    }
+                }
+            };
+            batch(grid)();
+            matches(rival);
+            batch(reader)();
+            matches(before);
+            matches(after);
+            const auto row = [&](const char* ours, const char* theirs) -> std::ostream& {
+                return out << name << ',' << caps[i] << ',' << kind << ',' << ours << ',' << theirs
+                           << ',';
+            };
+            const auto alone = single(after, samples);
+            const auto grid_alone = single(rival, samples);
+            const auto plain = single(before, samples);
+            time_rounds(row("blended", "grid"), plain, grid_alone);
+            time_rounds(row("reader", "blended"), alone, plain);
+            time_rounds(row("reader", "grid"), alone, grid_alone);
+            time_rounds(row("reader", "brick"), alone, single(first, samples));
+            time_rounds(row("reader_batch", "reader"), batch(reader), alone);
+            time_rounds(row("reader_batch", "grid_batch"), batch(reader), batch(grid));
+        }
+    }
+}
+
+void speed(const std::filesystem::path& folder) {
+    const auto all = cases(true);
+    std::vector<Speed> ready(all.size());
+    share(all.size(), 4, [&](std::size_t i) { ready[i] = prepare_speed(all[i]); });
+    std::filesystem::create_directories(folder);
+    std::ofstream rows(folder / "query.csv"), index(folder / "index.csv");
+    rows << speed_header;
+    index << "shape,kib,payload_bytes,index_bytes,prepare_us\n";
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        time_reader(rows, index, all[i].solid.name, ready[i]);
+        rows.flush();
+    }
+    rows.close();
+    index.close();
+    if (!rows || !index) {
+        throw std::runtime_error("Cannot write timings");
+    }
+}
+
+// Added after the final test, at a reviewer's request. The same cases as the final
+// test with stronger ways to read or fill the q8 grid, and with each brick payload
+// read in the other version's way.
+struct FollowUp {
+    std::string cells, payloads;
+    Speed speed;
+    std::array<std::shared_ptr<PackedGrid>, caps.size()> cubic;
+};
+
+FollowUp follow_up(const Case& c) {
+    FollowUp result;
+    std::ostringstream cells;
+    cells << std::setprecision(10);
+    const auto& truth = c.solid.distance;
+    const Sampler sampler(c.solid);
+    const Reference reference(c.solid, sampler, probes, c.seed + 10000, c.seed + 20000);
+    const auto fit = sample_queries(sampler, pool, c.seed, .5, .02);
+    result.speed.points = {
+        {{"volume", reference.volume}, {"near", reference.near}, {"mesh", mesh_points(truth)}}};
+    BrickSolver before(truth, fit);
+    BrickOptions options;
+    options.ordered_ties = true;
+    BrickSolver after(truth, fit, options);
+    for (std::size_t i = 0; i < caps.size(); ++i) {
+        const auto cap = caps[i] * 1024;
+        const auto side = PackedGrid::largest(cap, 8);
+        const auto start = decoded_samples(plain_grid(truth, side));
+        const auto fitted =
+            std::make_shared<PackedGrid>(fit_brick_samples(truth, {}, side - 1), side, 8);
+        const auto cubic =
+            std::make_shared<PackedGrid>(refit_grid(fit, start, side, cubic_weights), side, 8);
+        const PackedGrid linear(refit_grid(fit, start, side, linear_weights), side, 8);
+        const BrickField first(before.solve(cap).field.payload());
+        const auto second = std::make_shared<BrickField>(after.solve(cap).field.payload());
+        const auto row = [&](const char* method, std::size_t bytes, const Distance& f,
+                             const BrickField* bricks) {
+            report(cells, c, reference, caps[i], method, bytes, f, bricks);
+        };
+        row(
+            "cubic_grid_q8", fitted->bytes(), [&](Vec3 p) { return fitted->query_cubic(p); },
+            nullptr);
+        row(
+            "refit_cubic_grid_q8", cubic->bytes(), [&](Vec3 p) { return cubic->query_cubic(p); },
+            nullptr);
+        row("refit_grid_q8", linear.bytes(), [&](Vec3 p) { return linear.query(p); }, nullptr);
+        row(
+            "brick_read_blended", first.payload_bytes(),
+            [&](Vec3 p) { return first.query_blended(p); }, &first);
+        row(
+            "blended_read_directly", second->payload_bytes(),
+            [&](Vec3 p) { return second->query(p); }, second.get());
+        result.payloads += c.solid.name + ',' + std::to_string(caps[i]) + ',' +
+                           (first.payload() == second->payload() ? "1\n" : "0\n");
+        result.speed.bricks[i] = second;
+        result.speed.grids[i] = fitted;
+        result.cubic[i] = cubic;
+    }
+    result.cells = cells.str();
+    return result;
+}
+
+void time_cubic(std::ostream& out, const std::string& name, const FollowUp& f) {
+    for (std::size_t i = 1; i < caps.size(); i += 2) {
+        const auto& bricks = *f.speed.bricks[i];
+        const BrickReader reader(bricks);
+        const auto cubic = [&](Vec3 p) { return f.cubic[i]->query_cubic(p); };
+        for (const auto& [kind, points] : f.speed.points) {
+            const auto row = [&](const char* ours, const char* theirs) -> std::ostream& {
+                return out << name << ',' << caps[i] << ',' << kind << ',' << ours << ',' << theirs
+                           << ',';
+            };
+            time_pair(
+                row("cubic", "grid"), cubic, [&](Vec3 p) { return f.speed.grids[i]->query(p); },
+                points);
+            time_pair(
+                row("blended", "cubic"), [&](Vec3 p) { return bricks.query_blended(p); }, cubic,
+                points);
+            time_pair(
+                row("reader", "cubic"), [&](Vec3 p) { return reader.query_blended(p); }, cubic,
+                points);
+        }
+    }
+}
+
+void run_follow_up(const std::filesystem::path& folder) {
+    const auto all = cases(true);
+    std::vector<FollowUp> results(all.size());
+    share(all.size(), 4, [&](std::size_t i) { results[i] = follow_up(all[i]); });
+    std::filesystem::create_directories(folder);
+    std::ofstream cells(folder / "cells.csv"), payloads(folder / "same-payload.csv"),
+        timing(folder / "timing.csv");
+    cells << cells_header;
+    payloads << "shape,kib,same_payload\n";
+    for (const auto& r : results) {
+        cells << r.cells;
+        payloads << r.payloads;
+    }
+    cells.close();
+    payloads.close();
+    timing << speed_header;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        time_cubic(timing, all[i].solid.name, results[i]);
+    }
+    timing.close();
+    if (!cells || !payloads || !timing) {
+        throw std::runtime_error("Cannot write results");
     }
 }
 
@@ -203,8 +467,7 @@ void run(bool final, const std::filesystem::path& folder) {
     share(all.size(), 4, [&](std::size_t i) { results[i] = evaluate(all[i]); });
     std::filesystem::create_directories(folder);
     std::ofstream cells(folder / "cells.csv"), control(folder / "controls.csv");
-    cells << "shape,kib,method,bytes" << measure_header
-          << ",loose,jump_median,jump_p95,jump_max,step_median,step_p95,step_max\n";
+    cells << cells_header;
     control << "shape,group,centres,inside,hits,exhausted,expected_components,expected_chi,"
                "components,chi,boundary,nonmanifold\n";
     for (const auto& r : results) {
@@ -238,9 +501,13 @@ int main(int argc, char** argv) {
             brick::controls(brick::trial_seed + 100 * (argc == 3 ? std::stoul(argv[2]) % 100 : 0));
         } else if ((mode == "dev" || mode == "final") && argc == 3) {
             brick::run(mode == "final", argv[2]);
+        } else if (mode == "speed" && argc == 3) {
+            brick::speed(argv[2]);
+        } else if (mode == "follow-up" && argc == 3) {
+            brick::run_follow_up(argv[2]);
         } else {
-            throw std::invalid_argument(
-                "Usage: sdf_brick_continuity shapes [TRIAL] | dev DIR | final DIR");
+            throw std::invalid_argument("Usage: sdf_brick_continuity shapes [TRIAL] | "
+                                        "dev|final|speed|follow-up DIR");
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

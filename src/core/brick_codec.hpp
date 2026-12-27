@@ -114,6 +114,49 @@ inline Header read_header(const unsigned char* p, const Layout& layout, double d
     return h;
 }
 
+// The value of one leaf at a point in its own coordinates.
+inline double leaf_value(const std::vector<unsigned char>& data, std::size_t at, unsigned char kind,
+                         Vec3 u, double domain, double width) {
+    const auto& layout = layouts()[kind];
+    const auto header = read_header(&data[at], layout, domain, width);
+    double value = header.plane(u);
+    if (layout.cells) {
+        const unsigned char* codes = &data[at + layout.header];
+        const unsigned mask = (1u << layout.bits) - 1;
+        // Two neighbours span at most 23 bits. Near the end of the payload, read
+        // only the bytes they touch.
+        const std::size_t left = data.size() - (at + layout.header);
+        const auto pair = [&](std::uint32_t i) {
+            const std::size_t bit = std::size_t(i) * layout.bits, first = bit / 8;
+            std::uint32_t word = 0;
+            if (first + 4 <= left) {
+                word = read32(codes + first);
+            } else {
+                for (std::size_t b = first; b < left; ++b) {
+                    word |= std::uint32_t(codes[b]) << (8 * (b - first));
+                }
+            }
+            word >>= bit % 8;
+            return std::pair<double, double>(int(word & mask), int((word >> layout.bits) & mask));
+        };
+        value += header.step * Stencil(u, layout.cells).blend(pair);
+    }
+    return value;
+}
+
+// How far a node reaches past its faces, in units of its own width. A leaf below
+// a branch is at most half as wide.
+constexpr std::array<double, 256> make_reach() {
+    std::array<double, 256> t{};
+    t[brick_branch] = blend_reach / 2;
+    for (unsigned kind = plane_kind; kind < kind_count; ++kind) {
+        t[kind] = blend_reach / std::max(1u, layout_table[kind].cells);
+    }
+    return t;
+}
+
+constexpr auto reach_table = make_reach();
+
 // Position within the current cell, in [0, 1] on each axis. A point on a split
 // plane belongs to the upper half, as in Box::octant.
 // Written without branches, because the octants of random queries are unpredictable.

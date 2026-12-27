@@ -75,7 +75,6 @@ class BrickField {
     double scale_{};
     std::vector<unsigned char> data_;
 
-    double leaf_value(std::size_t at, unsigned char kind, Vec3 u, double width) const;
     void gather(Vec3 u, double width, std::size_t at, unsigned char kind, double& sum,
                 double& total) const;
 
@@ -92,6 +91,10 @@ class BrickField {
     // result is the weighted mean of the leaves in reach. Equal to query() wherever
     // only one leaf is in reach.
     double query_blended(Vec3 p) const;
+
+    const Box& domain() const {
+        return domain_;
+    }
 
     std::size_t payload_bytes() const {
         return data_.size();
