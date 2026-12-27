@@ -69,8 +69,8 @@ scale for the whole grid. Its samples get the same least-squares fit as the samp
 brick. It is read with trilinear interpolation. The plain grid has the same size and stores the exact distance at each sample point,
 rounded to 8 bits. Its numbers are in How it works. Bytes count each packed buffer. They
 leave out solver tables, texture padding, the lowest sample per grid cell and the GPU index
-that lists the bricks in reach of each cell of a 32³ grid. That index takes 0.4 to 0.9 MB,
-which is more than the fields themselves.
+of the bricks in reach of each place. That index takes 0.5 to 1.4 MB, more than the fields
+themselves. It is made from the payload on upload, and every value is read from the payload.
 
 | Measure | Points |
 |:--|:--|

@@ -8,11 +8,13 @@
 // on the face and zero a quarter of its own cell beyond it. The value is the weighted
 // mean of the leaves in reach, as in BrickField::query_blended.
 //
-// codec.js lists the leaves in reach of each cell of a 32³ grid. The lists point into
-// the payload, and every value is read from there.
+// codec.js lists the leaves in reach of each cell of a 32³ grid, and splits the cells
+// near the surface in eight. The lists point into the payload, and every value is read
+// from there.
 uniform highp usampler2D words;
-// First list entry, then the number of entries and the size of the clear block.
-uniform highp usampler3D indexMap;
+// First list entry, then the number of entries and the size of the clear block. For a
+// split cell, the number of its first part and a zero size.
+uniform highp usampler2D runs;
 uniform highp usampler2D lists;
 // Record address, kind and depth, then the leaf's place on the grid of its depth.
 uniform highp usampler2D leaves;
@@ -38,8 +40,36 @@ struct Leaf {
     uint at, kind;
 };
 
-ivec3 indexCell(vec3 p) {
-    return clamp(ivec3(floor(p * 16.)) + 16, ivec3(0), ivec3(31));
+// The leaves in reach of p. The run also holds throughout the box, unless the box is
+// clear: then every leaf in it is positive.
+struct Run {
+    uint first, count;
+    bool clear;
+    vec3 low;
+    float width;
+};
+
+Run runAt(vec3 p) {
+    ivec3 cell = clamp(ivec3(floor(p * 16.)) + 16, ivec3(0), ivec3(31));
+    int at = cell.x + 32 * (cell.y + 32 * cell.z);
+    uvec2 entry = texelFetch(runs, ivec2(at & 255, at >> 8), 0).rg;
+    float size = float(entry.y >> 16u), unit = 16.;
+    Run run;
+    run.clear = size > 0.;
+    if (!run.clear) {
+        cell = clamp(ivec3(floor(p * 32.)) + 32, ivec3(0), ivec3(63));
+        ivec3 odd = cell & 1;
+        at = int(entry.x) + odd.x + 2 * odd.y + 4 * odd.z;
+        entry = texelFetch(runs, ivec2(at & 255, at >> 8), 0).rg;
+        run.clear = (entry.y >> 16u) == 1u;
+        size = 1.;
+        unit = 32.;
+    }
+    run.first = entry.x;
+    run.count = entry.y & 65535u;
+    run.low = (vec3(cell) + 1. - size) / unit - 1.;
+    run.width = (2. * size - 1.) / unit;
+    return run;
 }
 
 Leaf listed(uint i) {
@@ -96,10 +126,10 @@ void cornersOf(Leaf l, vec3 cell, out vec4 near, out vec4 far) {
 }
 
 float adaptive(vec3 p) {
-    uvec2 entry = texelFetch(indexMap, indexCell(p), 0).rg;
+    Run run = runAt(p);
     float sum = 0., total = 0.;
-    for (uint i = 0u; i < (entry.y & 65535u); ++i) {
-        Leaf l = listed(entry.x + i);
+    for (uint i = 0u; i < run.count; ++i) {
+        Leaf l = listed(run.first + i);
         vec3 x = (p - l.low) / l.width, w = weightsAt(l, x);
         float weight = w.x * w.y * w.z;
         if (weight == 0.) continue;
@@ -200,17 +230,12 @@ float adaptiveWalk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
     for (int piece = 0; piece < 2048 && t < end; ++piece) {
         // Look up what lies just beyond the boundary.
         vec3 p = clamp(origin + ray * (t + 1e-5), -1., 1.);
-        ivec3 cell = indexCell(p);
-        uvec2 entry = texelFetch(indexMap, cell, 0).rg;
-        uint count = entry.y & 65535u, clear = entry.y >> 16u;
-        // Every leaf is positive in this many index cells to each side.
-        float margin = float(max(clear, 1u) - 1u);
-        vec3 leave = (vec3(cell - 16) - margin + ahead * (1. + 2. * margin)) / 16.;
-        leave = (leave - origin) * inverse;
+        Run run = runAt(p);
+        vec3 leave = (run.low + ahead * run.width - origin) * inverse;
         float next = min(min(leave.x, min(leave.y, leave.z)), end);
-        if (clear == 0u && next > t) {
-            for (uint i = 0u; i < count; ++i) {
-                Leaf l = listed(entry.x + i);
+        if (!run.clear && next > t) {
+            for (uint i = 0u; i < run.count; ++i) {
+                Leaf l = listed(run.first + i);
                 vec3 x = (p - l.low) / l.width;
                 vec3 enter = mix(vec3(l.cells + .25), vec3(-.25), ahead);
                 vec3 passed = mix(enter - x, x - enter, ahead);
@@ -223,8 +248,8 @@ float adaptiveWalk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
             }
             float c[7] = float[7](0., 0., 0., 0., 0., 0., 0.);
             vec3 start = origin + ray * t, stop = origin + ray * next;
-            for (uint i = 0u; i < count; ++i) {
-                Leaf l = listed(entry.x + i);
+            for (uint i = 0u; i < run.count; ++i) {
+                Leaf l = listed(run.first + i);
                 vec3 a = (start - l.low) / l.width, b = (stop - l.low) / l.width;
                 vec3 middle = .5 * (a + b), present = weightsAt(l, middle);
                 if (present.x * present.y * present.z == 0.) continue;
@@ -251,10 +276,10 @@ float adaptiveWalk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
 
 // The region is one cell of the 8³ grid in codec.js. The outline is the leaf's.
 float cellCost(vec3 p, out vec3 uv, out float width) {
-    uvec2 entry = texelFetch(indexMap, indexCell(p), 0).rg;
+    Run run = runAt(p);
     float deepest = -1.;
-    for (uint i = 0u; i < (entry.y & 65535u); ++i) {
-        Leaf l = listed(entry.x + i);
+    for (uint i = 0u; i < run.count; ++i) {
+        Leaf l = listed(run.first + i);
         float side = l.width * l.cells;
         vec3 u = (p - l.low) / side, inside = min(u, 1. - u);
         float depth = min(inside.x, min(inside.y, inside.z));
