@@ -416,6 +416,20 @@ less. The reviewer's separate program gave the same counts in all 240 cubic case
 [Mesh resolutions](brick-continuous/follow-up/resolution.csv) ·
 [Timing pairs](brick-continuous/follow-up/timing.csv)
 
+## All shapes
+
+**Rule, fixed on 27 December 2026, 23:19 UTC, before the run.** The refitted cubic grid will be compared with the
+bricks on every shape this project has for the method: the 6 development shapes, the 16 from
+version one's test and the 20 final ones. At six limits that is 252 cases. The settings stay as they
+are and the solver does not change. The general claim, here and wherever the project makes it, will
+be the one over all 252 cases, whatever it is: wins, median change and the worst case. The result of
+each group stands beside it. The planned test on the twenty shapes keeps its own section.
+
+What was known by then: the results on the twenty final shapes above, and that the cubic grid has
+the lower near error in 12 of the 36 development cases. On the 16 shapes the two had not been
+compared. The refit had been run on 8 of them at three limits, to check its settings, and only
+averages over grids were looked at. The bricks' own errors on the 16 were published in the plan.
+
 ## Limits
 
 - The families were picked by hand and drawn once each. This describes these twenty shapes. The six
