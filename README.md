@@ -5,15 +5,9 @@ How should you spend 32 KiB to preserve a thin 3D shape?
 A C++17 solver decides where to add detail and how many bits to spend per sample.
 Python experiments measure average error, tail risk and CPU query time.
 
-![The 32 KiB washer passes the mesh check, but red rays miss its edges.](docs/ray-view.png)
+![SDF Budget Lab 3D explorer](docs/ray-view.png)
 
-**[Turn the shapes in your browser](https://kxnar.github.io/sdf-budget-lab/).**
-Drag the washer to see which rays miss. Switch to the thin ring and move the grid
-from 32 to 96 KiB to bring it back. The [demo notes](docs/demo/README.md) explain how
-to regenerate the fields and open the explorer offline.
-
-On the [rounded box](docs/generalization-v2-current-interpretation.md), the field passed
-at **25% less storage** than the strongest tested 8-bit baseline across all five seeds.
+[Open the field explorer](https://kxnar.github.io/sdf-budget-lab/)
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
@@ -96,9 +90,7 @@ the 5% limit.
 <summary>What held up on unseen shapes and real meshes?</summary>
 
 The [original study](docs/generalization-v1/report.md) tested analytic shapes and real
-meshes. All three evaluable real meshes failed the combined checks. The
-[reassessment](docs/generalization-v2-current-interpretation.md) also found surface
-crossings that the fixed-step scan had missed, including on the rounded box at 1 MiB.
+meshes. See the [reassessment](docs/generalization-v2-current-interpretation.md).
 
 A [follow-up on four new meshes](docs/generalization-v2/final/report.md) kept the triangles
 and quantised their vertex coordinates to 24 bits. On the three meshes with reliable references,
