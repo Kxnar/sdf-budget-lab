@@ -82,7 +82,9 @@ function checkRecord(files) {
         const results = study[names.indexOf(row.object)];
         const budget = row.KiB * 1024;
         if (!results.has(budget)) results.set(budget, { budget, total: Number(row.total) });
-        results.get(budget).pieces ??= { original: Number(row.original_pieces) };
+        results.get(budget).pieces ??= {
+            original: Number(row.original_pieces),
+        };
         if (row.pieces) results.get(budget).pieces[row.method] = Number(row.pieces);
         const parts = Number(row.parts);
         results.get(budget)[row.method] = {
@@ -140,7 +142,12 @@ function recompute(rows, column) {
         if (i < 8192) sums[i < 4096 ? 0 : 1] += Math.abs(value - rows[width * i + 3]);
         else kept += value < 0;
     }
-    return { volume: sums[0] / 4096, near: sums[1] / 4096, kept, total: count - 8192 };
+    return {
+        volume: sums[0] / 4096,
+        near: sums[1] / 4096,
+        kept,
+        total: count - 8192,
+    };
 }
 
 // Load the production worker, textures, decoders and ray walk into a blank page.
@@ -224,9 +231,8 @@ async function prepare(page) {
                     vec3 enter = min(a, b), leave = max(a, b);
                     float start = max(enter.x, max(enter.y, enter.z));
                     float end = min(leave.x, min(leave.y, leave.z));
-                    vec3 face;
                     float hit = -1.;
-                    if (start < end) hit = walk(origin, forward, inverse, start, end, face);
+                    if (start < end) hit = walk(origin, forward, inverse, start, end);
                     // The lowest value found before the hit, and the value just after it.
                     float before = 1., after = -1.;
                     if (start < end) {
@@ -256,7 +262,11 @@ async function prepare(page) {
             const results = (window.results[id] = new Map());
             const worker = new Worker("worker.js");
             const file = new File([mesh], "torus.obj");
-            worker.postMessage({ file, budgets: [...budgets], budget: budgets[3] });
+            worker.postMessage({
+                file,
+                budgets: [...budgets],
+                budget: budgets[3],
+            });
             await new Promise((resolve, reject) => {
                 worker.onerror = (e) => reject(Error(e.message));
                 worker.onmessage = ({ data }) => {
@@ -386,50 +396,48 @@ async function checkFields(page, files, mesh) {
 
 // The fixed sentences on the page must stay true of the recorded measurements.
 async function checkWords(study) {
-    const { headline, errors, lead, values, winners } = await load("describe.js");
+    const { headline, thinParts, errors, values, winners } = await load("describe.js");
     const { objects } = await load("objects.js");
     const html = fs.readFileSync(path.join(site, "index.html"), "utf8").replace(/\s+/g, " ");
     const says = (sentence) => assert(html.includes(sentence), "The page should say: " + sentence);
     const orbits = study[2];
     assert.equal(
-        headline(orbits.get(8192), objects.orbits.thin),
-        "At 8 KiB the solver keeps all of the points inside the rings. The 8-bit grid keeps 83% here.",
+        headline(orbits.get(8192)),
+        "At 8 KiB the solver is off by 0.21% of the box width near the surface, on average. " +
+            "The 8-bit grid is off by 0.41%.",
     );
     assert.equal(
-        headline(orbits.get(32768), objects.orbits.thin),
-        "At 32 KiB both keep all of the points inside the rings.",
+        thinParts(orbits.get(8192), objects.orbits.thin),
+        "At this size the solver keeps all of the 768 known points inside the rings and the grid 83%.",
+    );
+    assert.equal(
+        thinParts(orbits.get(32768), objects.orbits.thin),
+        "At this size both keep all of the 768 known points inside the rings.",
     );
     assert.match(
         errors(orbits.get(8192)),
         /^The solver .* near the surface\. The grid .* volume\.$/,
     );
 
-    // The large results switch from the point count to the error near the surface.
+    // The large results are the error near the surface, as a share of the box width.
     const large = (record, model) => {
         const text = values(record, model);
         const names = ["adaptive.lead", "grid.lead", "lead.unit", "adaptive.leadNote"];
-        return [lead(record), winners(record).lead, ...names.map((name) => text[name])];
+        return [winners(record).lead, ...names.map((name) => text[name])];
     };
-    const note = "mean error near the surface";
     const at8 = orbits.get(8192);
-    const points = "768 of 768 points still inside the rings";
-    assert.deepEqual(large(at8, objects.orbits), ["kept", "adaptive", "100", "83", "%", points]);
-    const at32 = orbits.get(32768);
-    const errors32 = [at32.adaptive, at32.grid].map((m) => m.near.toFixed(5));
-    const near = ["near", "adaptive", ...errors32, "", note];
-    assert.deepEqual(large(at32, objects.orbits), near);
-    const unmarked = { ...at32, total: 0 };
-    for (const method of methods) unmarked[method] = { ...at32[method], kept: 0 };
-    assert.deepEqual(large(unmarked, { name: "mesh.obj" }), near);
-    // One lost point must not be rounded up to 100, nor one kept point down to 0.
+    const note = "of the box width, mean error near the surface";
+    assert.deepEqual(large(at8, objects.orbits), ["adaptive", "0.21", "0.41", "%", note]);
+    const reversed = { ...at8, adaptive: { ...at8.adaptive, near: 0.02 } };
+    assert.deepEqual(large(reversed, objects.orbits).slice(0, 2), ["grid", "1.0"]);
+    // One lost point must not be rounded up to all, nor one kept point down to none.
     const almost = {
         ...at8,
         adaptive: { ...at8.adaptive, kept: 767 },
         grid: { ...at8.grid, kept: 1 },
     };
-    assert.deepEqual(large(almost, objects.orbits).slice(2, 4), ["99", "1"]);
-    const lost = { ...at8, grid: { ...at8.grid, kept: 0 } };
-    assert.equal(large(lost, objects.orbits)[3], "0");
+    const words = "the solver keeps 99% of the 768 known points inside the rings and the grid 1%.";
+    assert.equal(thinParts(almost, objects.orbits.thin), "At this size " + words);
 
     const cases = study.flatMap((results, id) =>
         [...results.values()].map((record) => ({ name: names[id], ...record })),
@@ -456,11 +464,15 @@ async function checkWords(study) {
         const found = cases.filter((c) => winners(c).pieces === method);
         return [found.length, [...new Set(found.map((c) => c.name))].sort()];
     };
-    assert.deepEqual(closer("adaptive"), [5, ["orbits", "ring"]]);
-    assert.deepEqual(closer("grid"), [16, ["cube", "gear"]]);
-    says("closer to the original in 5, the grid's in 16 and the rest are equal");
-    says("Those 5 are the ring and the orbital rings, and the 16 are the gear and the cube.");
-    says("The solver often leaves loose pieces around the gear and the cube.");
+    assert.deepEqual(closer("adaptive"), [7, ["cube", "orbits", "ring"]]);
+    assert.deepEqual(closer("grid"), [8, ["cube", "gear"]]);
+    says("closer to the original in 7, the grid's in 8 and the rest are equal");
+    says(
+        "Those 7 are on the ring, the orbital rings and the cube, and the 8 on the gear and the cube.",
+    );
+    const sharp = cases.filter((c) => ["gear", "cube"].includes(c.name));
+    const loose = sharp.filter((c) => c.pieces.adaptive > c.pieces.original).length;
+    says(`around the gear or the cube in ${loose} of their ${sharp.length} cases`);
 
     // Written by live_fields. One row is the page's own position.
     const positions = rowsOf("live_positions.csv");
@@ -486,7 +498,7 @@ async function checkWords(study) {
 }
 
 async function checkPage(page, study) {
-    const { lead, values } = await load("describe.js");
+    const { values } = await load("describe.js");
     const { objects, budgets } = await load("objects.js");
     const text = (name) => page.locator(`[data-value="${name}"]`).first().textContent();
     const settled = () => page.waitForSelector("html[data-state=ready]", { timeout: 90000 });
@@ -579,8 +591,6 @@ async function checkPage(page, study) {
                 );
                 delete expected["plain.bytes"];
                 assert.deepEqual(actual, Object.values(expected), `${key} ${budget}`);
-                const measure = lead(study[object.id].get(budget));
-                assert.equal(await page.getAttribute("html", "data-lead"), measure);
             }
         }
     }
@@ -671,9 +681,9 @@ async function checkImports(page, ready, text, setBudget) {
     assert(await page.locator("aside [data-source=import]").isVisible());
     // Nothing is claimed about thin parts that nobody has marked.
     assert(!(await page.locator("tr[data-thin-only]").isVisible()));
-    assert.doesNotMatch(await text("headline"), /keep/);
+    assert(!(await page.locator("[data-value=thinParts]").isVisible()));
+    assert.match(await text("headline"), /^At 8 KiB the solver is off by [\d.]+% of the box width/);
     assert.match(await text("adaptive.near"), /^0\.\d{5}$/);
-    assert.equal(await page.getAttribute("html", "data-lead"), "near");
     // Every way back leads to the mesh on screen, and its slider still works.
     for (const [name, data, error] of [
         ["bad.stl", "solid", /Broken/],
@@ -712,7 +722,10 @@ async function open(browser, errors) {
         if (!target.startsWith(url)) return route.abort();
         let name = target.slice(url.length);
         if (name === "checks") {
-            return route.fulfill({ contentType: "text/html", body: "<!doctype html>" });
+            return route.fulfill({
+                contentType: "text/html",
+                body: "<!doctype html>",
+            });
         }
         if (!name || name.endsWith("/")) name += "index.html";
         return route.fulfill({ path: path.join(site, name) });

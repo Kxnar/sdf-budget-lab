@@ -63,7 +63,7 @@ void write(const std::string& folder, const std::string& name) {
         throw std::invalid_argument("Unknown object " + name);
     }
     const unsigned id = found - names.begin();
-    const Scene scene(shape(id), id);
+    Scene scene(shape(id), id);
     const auto original = pieces(scene.probes.reference);
     std::string header, payloads;
     for (const auto kib : budgets) {
@@ -118,7 +118,7 @@ void print(unsigned index) {
     const Shape source = moved(
         upright_orbits(), [=](Vec3 p) { return turned(p, turn, false) + shift; },
         [=](Vec3 p) { return turned(p - shift, turn, true); });
-    const Scene scene(source, orbits_id);
+    Scene scene(source, orbits_id);
     const auto solution = scene.solve(budget);
     const auto plain = ByteGrid::plain(source.distance, budget);
     std::ostringstream row;

@@ -6,14 +6,25 @@ const share = (kept, total) => {
     return Math.min(99, Math.max(1, Math.round((100 * kept) / total))) + "%";
 };
 
-// Counts the known points inside the thin parts that stay inside the stored shape.
-// "Here" because the grid's share depends on where the object lies between its samples.
-export function headline({ budget, total, adaptive, grid }, thin) {
-    const cap = budget / 1024 + " KiB";
-    if (!total) return "Your mesh at " + cap + ".";
+// The error near the surface as a percentage of the width of the box around the shape,
+// which is two units.
+export const percent = (error) => (50 * error).toPrecision(2);
+
+export function headline({ budget, adaptive, grid }) {
+    return (
+        `At ${budget / 1024} KiB the solver is off by ${percent(adaptive.near)}% of the box width ` +
+        `near the surface, on average. The 8-bit grid is off by ${percent(grid.near)}%.`
+    );
+}
+
+// About the thin parts of one shape at one size. The grid's share depends on where the
+// shape lies between its samples and on how the grid is read, so claim nothing wider.
+export function thinParts({ total, adaptive, grid }, thin) {
+    if (!total) return "";
     const [a, b] = [share(adaptive.kept, total), share(grid.kept, total)];
-    if (a === b) return `At ${cap} both keep ${a} of the points inside ${thin}.`;
-    return `At ${cap} the solver keeps ${a} of the points inside ${thin}. The 8-bit grid keeps ${b} here.`;
+    const points = `of the ${total} known points inside ${thin}`;
+    if (a === b) return `At this size both keep ${a} ${points}.`;
+    return `At this size the solver keeps ${a} ${points} and the grid ${b}.`;
 }
 
 export function errors({ adaptive, grid }) {
@@ -30,22 +41,6 @@ export function errors({ adaptive, grid }) {
     );
 }
 
-// The one measure to show large. The point count says most while the two methods
-// differ or lose points. Once both keep every point, or an import has none to
-// count, the error near the surface takes over.
-export function lead({ total, adaptive, grid }) {
-    return Math.min(adaptive.kept, grid.kept) < total ? "kept" : "near";
-}
-
-function leadText(method, { total }, measure, thin) {
-    if (measure === "near") return [method.near.toFixed(5), "mean error near the surface"];
-    const percent = { all: "100", none: "0" }[share(method.kept, total)];
-    return [
-        percent ?? share(method.kept, total).slice(0, -1),
-        `${method.kept} of ${total} points still inside ${thin}`,
-    ];
-}
-
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
 // Every value the page can show, by the name used in its data-value attributes.
@@ -53,7 +48,8 @@ export function values(result, model) {
     const { total, adaptive, grid, plain, fitMs, solveMs } = result;
     const text = {
         name: model.name,
-        headline: headline(result, model.thin),
+        headline: headline(result),
+        thinParts: thinParts(result, model.thin),
         errors: errors(result),
         "adaptive.leaves": adaptive.leaves.toLocaleString("en-US"),
         "grid.side": String(grid.side),
@@ -64,17 +60,18 @@ export function values(result, model) {
         text[name + ".near"] = method.near.toFixed(5);
         text[name + ".volume"] = method.volume.toFixed(5);
     }
-    const measure = lead(result);
-    text["lead.unit"] = measure === "kept" ? "%" : "";
+    // The large results.
+    text["lead.unit"] = "%";
     for (const [name, method] of Object.entries({ adaptive, grid })) {
-        const [large, note] = leadText(method, result, measure, model.thin);
-        text[name + ".lead"] = large;
-        text[name + ".leadNote"] = note;
+        text[name + ".lead"] = percent(method.near);
+        text[name + ".leadNote"] = "of the box width, mean error near the surface";
     }
     // The built-in objects also have a count of separate pieces.
     for (const [name, count] of Object.entries(result.pieces ?? {})) {
         text[name + ".pieces"] = String(count);
     }
+    // The grid fitted for Catmull-Rom interpolation. The saved files do not have it yet.
+    if (!fitMs) text["grid.smooth"] = result.smooth?.near.toFixed(5) ?? "not measured yet";
     // Only an import is fitted on this device.
     if (fitMs) {
         text.fit = seconds(fitMs);
@@ -86,14 +83,15 @@ export function values(result, model) {
 // Which method is ahead on each measure: "adaptive", "grid" or "tie". For pieces it
 // is the one whose count is closer to the original's.
 export function winners(result) {
-    const { total, adaptive, grid, pieces } = result;
+    const { total, adaptive, grid, pieces, smooth } = result;
     const extra = (name) => Math.abs(pieces[name] - pieces.original);
     const pick = (a, b) => (a === b ? "tie" : a < b ? "adaptive" : "grid");
     const ahead = {
         kept: total ? pick(-adaptive.kept, -grid.kept) : "tie",
         pieces: pieces ? pick(extra("adaptive"), extra("grid")) : "tie",
         near: pick(adaptive.near, grid.near),
+        smooth: smooth ? pick(adaptive.near, smooth.near) : "tie",
         volume: pick(adaptive.volume, grid.volume),
     };
-    return { ...ahead, lead: ahead[lead(result)] };
+    return { ...ahead, lead: ahead.near };
 }

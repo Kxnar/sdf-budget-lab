@@ -1,4 +1,5 @@
 import { codecTextures, uploadField } from "./codec.js";
+import { gridTextures, uploadGrid } from "./grid.js";
 
 const vertex = `#version 300 es
 void main() {
@@ -25,23 +26,6 @@ function program(gl, fragment) {
     return result;
 }
 
-// Pair each grid sample with the lowest of the eight samples of its cell.
-function withLowest(grid, n) {
-    const samples = new Uint8Array(grid, 8);
-    const lowest = Uint8Array.from(samples);
-    for (const stride of [1, n, n * n]) {
-        for (let i = 0; i + stride < lowest.length; i++) {
-            if (lowest[i + stride] < lowest[i]) lowest[i] = lowest[i + stride];
-        }
-    }
-    const pairs = new Uint8Array(2 * samples.length);
-    for (let i = 0; i < samples.length; i++) {
-        pairs[2 * i] = samples[i];
-        pairs[2 * i + 1] = lowest[i];
-    }
-    return pairs;
-}
-
 async function shader(name) {
     const response = await fetch(name);
     if (!response.ok) throw Error(name);
@@ -51,17 +35,16 @@ async function shader(name) {
 export async function renderer(canvas, testFragment) {
     const gl = canvas.getContext("webgl2", { antialias: false, depth: false });
     if (!gl) throw Error("WebGL 2 unavailable");
-    const [common, codec, trace] = await Promise.all(
-        ["field.glsl", "codec.glsl", "trace.glsl"].map(shader),
+    const [grid, codec, trace] = await Promise.all(
+        ["grid.glsl", "codec.glsl", "trace.glsl"].map(shader),
     );
     const source = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
-    const pass = program(gl, source + common + codec + (testFragment || trace));
+    const pass = program(gl, source + grid + codec + (testFragment || trace));
     gl.useProgram(pass);
     const loc = (name) => gl.getUniformLocation(pass, name);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    const volume = gl.TEXTURE_3D;
-    // The grid uses unit 0. The codec numbers its own textures from 1.
-    const textures = [["grid", volume], ...codecTextures(gl)];
+    const ofGrid = gridTextures(gl);
+    const textures = [...ofGrid, ...codecTextures(gl)];
     textures.forEach(([name, target], unit) => {
         gl.uniform1i(loc(name), unit);
         gl.activeTexture(gl.TEXTURE0 + unit);
@@ -71,14 +54,8 @@ export async function renderer(canvas, testFragment) {
     });
 
     function upload({ adaptive, grid }) {
-        uploadField(gl, 1, adaptive.data);
-        const n = grid.side;
-        const pairs = withLowest(grid.data, n);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.texImage3D(volume, 0, gl.RG8UI, n, n, n, 0, gl.RG_INTEGER, gl.UNSIGNED_BYTE, pairs);
-        const range = new Float32Array(grid.data, 0, 2);
-        gl.uniform2f(loc("gridRange"), range[0], range[1]);
-        gl.uniform1i(loc("resolution"), n);
+        uploadGrid(gl, loc, 0, grid);
+        uploadField(gl, ofGrid.length, adaptive.data);
     }
 
     function draw({ yaw, tilt, view, divider, zoom, shift }, preview) {

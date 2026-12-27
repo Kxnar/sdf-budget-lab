@@ -1,13 +1,21 @@
 // Look up the solver's packed field. The rest of the page uses three functions:
-//   adaptiveCell(p, uv)  the trilinear cell at p, for the ray walk
 //   adaptive(p)          the value at p
+//   adaptiveWalk(...)    the first point on a ray with a value below zero
 //   cellCost(p, uv, width)  bytes stored for the region at p, for the cost view
 //
 // A leaf is a brick: a small grid of samples stored as residuals from a plane.
-// The first five levels are indexed by a transient 32³ texture. Its entries
-// point into the actual payload, including any deeper branches.
+// Near its faces it is blended with its neighbours. Its weight is one inside, a half
+// on the face and zero a quarter of its own cell beyond it. The value is the weighted
+// mean of the leaves in reach, as in BrickField::query_blended.
+//
+// codec.js lists the leaves in reach of each cell of a 32³ grid. The lists point into
+// the payload, and every value is read from there.
 uniform highp usampler2D words;
+// First list entry, then the number of entries and the size of the clear block.
 uniform highp usampler3D indexMap;
+uniform highp usampler2D lists;
+// Record address, kind and depth, then the leaf's place on the grid of its depth.
+uniform highp usampler2D leaves;
 // By kind: cells per side, bits per sample and record bytes. By step: its size.
 uniform highp sampler2D layouts;
 // Bytes stored for each cell of an 8³ grid, for the cost view.
@@ -23,129 +31,239 @@ uint bitsAt(uint bit) {
     return shift == 0u ? first : (first >> shift) | (word((bit >> 5u) + 1u) << (32u - shift));
 }
 
-vec4 unpack8(uint v) {
-    return vec4((uvec4(v) >> uvec4(0, 8, 16, 24)) & 255u);
-}
-
 struct Leaf {
-    vec3 uv;      // Position in the leaf, 0 to 1.
-    float width;  // The leaf's width.
-    float cells;  // Cells per side. A plane alone has none.
-    uint bits;
-    uint samples; // Bit address of the first sample.
-    float offset, step;
-    vec3 slope;
+    vec3 low;
+    float width; // Of one cell. A plane alone counts as one cell.
+    float cells; // Cells per side.
+    uint at, kind;
 };
 
-Leaf leafAt(vec3 p) {
-    // Multiply before adding so a negative coordinate near zero stays on
-    // the correct side of a split plane.
-    vec3 q = p * 16.0;
-    ivec3 cell = clamp(ivec3(floor(q)) + 16, ivec3(0), ivec3(31));
-    uint entry = texelFetch(indexMap, cell, 0).r;
-    uint at = entry & 0xfffffu, kind = (entry >> 20u) & 255u, depth = entry >> 28u;
-    vec3 rest = q - vec3(cell - 16);
-    for (int i = 0; i < 8 && kind == 0u; ++i) {
-        rest *= 2.0;
-        ivec3 oct = min(ivec3(rest), ivec3(1));
-        rest -= vec3(oct);
-        int child = oct.x + 2 * oct.y + 4 * oct.z;
-        uvec2 kinds = uvec2(bitsAt(8u * at), bitsAt(8u * at + 32u));
-        at = bitsAt(8u * at + 64u);
-        for (int c = 0; c <= child; ++c) {
-            kind = (kinds[c >> 2] >> (8 * (c & 3))) & 255u;
-            if (c < child) at += uint(texelFetch(layouts, ivec2(kind, 0), 0).z);
-        }
-        ++depth;
-    }
+ivec3 indexCell(vec3 p) {
+    return clamp(ivec3(floor(p * 16.)) + 16, ivec3(0), ivec3(31));
+}
+
+Leaf listed(uint i) {
+    uint leaf = texelFetch(lists, ivec2(i & 2047u, i >> 11u), 0).r;
+    uvec2 entry = texelFetch(leaves, ivec2(leaf & 255u, leaf >> 8u), 0).rg;
     Leaf l;
-    l.width = 2.0 / float(1u << depth);
-    float halfN = 1.0 / l.width;
-    vec3 v = p * halfN;
-    l.uv = v - clamp(floor(v), vec3(-halfN), vec3(halfN - 1.0));
-    vec4 layout_ = texelFetch(layouts, ivec2(kind, 0), 0);
-    l.cells = layout_.x;
-    l.bits = uint(layout_.y);
-    uint head = bitsAt(8u * at), tail = bitsAt(8u * at + 32u);
-    l.offset = float((int(head) << 16) >> 16) / 4096.;
-    l.step = 0.;
-    l.slope = vec3(0.);
-    if (l.cells > 0.) l.step = texelFetch(layouts, ivec2((head >> 16u) & 255u, 0), 0).w;
-    // Three signed bytes, after the step byte if there is one.
-    uint packedSlope = l.cells > 0. ? (head >> 24u) | (tail << 8u) : (head >> 16u) | (tail << 16u);
-    if (l.cells != 1.) {
-        ivec3 s = (ivec3(packedSlope) << ivec3(24, 16, 8)) >> 24;
-        l.slope = vec3(s) * l.width / 64.;
-    }
-    l.samples = 8u * (at + (l.cells == 0. ? 5u : l.cells == 1. ? 3u : 6u));
+    l.at = entry.x & 0xfffffu;
+    l.kind = (entry.x >> 20u) & 255u;
+    float width = 2. / float(1u << (entry.x >> 28u));
+    l.low = vec3((uvec3(entry.y) >> uvec3(0, 10, 20)) & 1023u) * width - 1.;
+    l.cells = max(texelFetch(layouts, ivec2(l.kind, 0), 0).x, 1.);
+    l.width = width / l.cells;
     return l;
 }
 
-float planeAt(Leaf l, vec3 u) {
-    return l.offset + dot(l.slope, u - .5);
+// One weight per axis, for x counted in the leaf's own cells.
+vec3 weightsAt(Leaf l, vec3 x) {
+    return clamp(.5 + 2. * min(x, l.cells - x), 0., 1.);
 }
 
-// The eight samples around a cell, in units of the step.
+vec3 cellAt(Leaf l, vec3 x) {
+    return clamp(floor(x), vec3(0.), vec3(l.cells - 1.));
+}
+
+// Values at the corners of a cell, with x fastest.
 void cornersOf(Leaf l, vec3 cell, out vec4 near, out vec4 far) {
-    near = far = vec4(0.);
-    if (l.cells == 0.) return;
-    uint n = uint(l.cells) + 1u, mask = (1u << l.bits) - 1u;
+    vec4 layout_ = texelFetch(layouts, ivec2(l.kind, 0), 0);
+    uint head = bitsAt(8u * l.at), tail = bitsAt(8u * l.at + 32u);
+    float offset = float((int(head) << 16) >> 16) / 4096.;
+    bool plane = layout_.x == 0., tilted = layout_.x != 1.;
+    near = far = vec4(offset);
+    if (tilted) {
+        // Three signed bytes, after the step byte if there is one.
+        uint packed_ = plane ? (head >> 16u) | (tail << 16u) : (head >> 24u) | (tail << 8u);
+        vec3 slope = vec3((ivec3(packed_) << ivec3(24, 16, 8)) >> 24) * l.width / 64.;
+        vec4 x = vec4(0., 1., 0., 1.), y = vec4(0., 0., 1., 1.);
+        near += dot(slope, cell - .5 * l.cells) + slope.x * x + slope.y * y;
+        far = near + slope.z;
+    }
+    if (plane) return;
+    float size = texelFetch(layouts, ivec2((head >> 16u) & 255u, 0), 0).w;
+    uint bits = uint(layout_.y), n = uint(l.cells) + 1u, mask = (1u << bits) - 1u;
+    uint samples = 8u * (l.at + (tilted ? 6u : 3u));
     uvec3 i = uvec3(cell);
     uint base = i.x + n * (i.y + n * i.z);
     uvec4 row = uvec4(base, base + n, base + n * n, base + n * n + n);
     vec2 pairs[4];
     for (int k = 0; k < 4; ++k) {
-        uint two = bitsAt(l.samples + row[k] * l.bits);
-        pairs[k] = vec2(two & mask, (two >> l.bits) & mask);
+        uint two = bitsAt(samples + row[k] * bits);
+        pairs[k] = vec2(two & mask, (two >> bits) & mask);
     }
-    near = vec4(pairs[0], pairs[1]);
-    far = vec4(pairs[2], pairs[3]);
-}
-
-Cell adaptiveCell(vec3 p, out vec3 uv) {
-    Leaf l = leafAt(p);
-    Cell c;
-    c.offset = 0.;
-    c.scale = 1.;
-    c.width = l.width;
-    float n = 1.0 / l.width;
-    c.low = clamp(floor(p * n), vec3(-n), vec3(n - 1.0)) * l.width;
-    uv = l.uv;
-    // Residuals are never negative, so the plane is a lower bound for the whole
-    // leaf. When it is positive the ray can cross the leaf in one go.
-    c.lowest = l.offset - .5 * dot(abs(l.slope), vec3(1.));
-    if (c.lowest > 0.) return c;
-    float side = max(l.cells, 1.);
-    vec3 cell = min(floor(l.uv * side), side - 1.);
-    uv = l.uv * side - cell;
-    c.width = l.width / side;
-    c.low += cell * c.width;
-    cornersOf(l, cell, c.near, c.far);
-    vec4 x = vec4(0., 1., 0., 1.), y = vec4(0., 0., 1., 1.);
-    float low = planeAt(l, cell / side);
-    vec3 rise = l.slope / side;
-    vec4 plane = low + rise.x * x + rise.y * y;
-    c.near = plane + l.step * c.near;
-    c.far = plane + rise.z + l.step * c.far;
-    vec4 least = min(c.near, c.far);
-    c.lowest = min(min(least.x, least.y), min(least.z, least.w));
-    return c;
+    near += size * vec4(pairs[0], pairs[1]);
+    far += size * vec4(pairs[2], pairs[3]);
 }
 
 float adaptive(vec3 p) {
-    Leaf l = leafAt(p);
-    float side = max(l.cells, 1.);
-    vec3 cell = min(floor(l.uv * side), side - 1.);
-    vec4 near, far;
-    cornersOf(l, cell, near, far);
-    return planeAt(l, l.uv) + l.step * interpolate8(near, far, l.uv * side - cell);
+    uvec2 entry = texelFetch(indexMap, indexCell(p), 0).rg;
+    float sum = 0., total = 0.;
+    for (uint i = 0u; i < (entry.y & 65535u); ++i) {
+        Leaf l = listed(entry.x + i);
+        vec3 x = (p - l.low) / l.width, w = weightsAt(l, x);
+        float weight = w.x * w.y * w.z;
+        if (weight == 0.) continue;
+        vec3 cell = cellAt(l, x);
+        vec4 near, far;
+        cornersOf(l, cell, near, far);
+        sum += weight * interpolate8(near, far, x - cell);
+        total += weight;
+    }
+    return sum / total;
+}
+
+// Where the ray next meets a cell boundary or a bend in a weight, counted in cells.
+// Bends are a quarter of a cell from the leaf's faces, on both sides.
+vec3 nextBend(vec3 x, float n, vec3 ahead) {
+    vec3 y = mix(n - x, x, ahead), c = floor(y) + 1.;
+    vec3 last = mix(vec3(n + .25), vec3(n - .25), lessThan(y, vec3(n - .25)));
+    vec3 bend = mix(last, c, lessThan(c, vec3(n)));
+    bend = mix(bend, vec3(.25), lessThan(y, vec3(.25)));
+    return mix(n - bend, bend, ahead);
+}
+
+// A product of three straight lines as a cubic in Bernstein form.
+vec4 cubicOf(vec3 a, vec3 b) {
+    return vec4(a.x * a.y * a.z,
+                (b.x * a.y * a.z + a.x * b.y * a.z + a.x * a.y * b.z) / 3.,
+                (a.x * b.y * b.z + b.x * a.y * b.z + b.x * b.y * a.z) / 3., b.x * b.y * b.z);
+}
+
+// A trilinear cell along the line from a to b, in the same form.
+vec4 cubicIn(vec4 near, vec4 far, vec3 a, vec3 b) {
+    vec4 p = mix(near, far, a.z), q = mix(near, far, b.z);
+    vec4 r = vec4(mix(p.xy, p.zw, a.y), mix(p.xy, p.zw, b.y));
+    vec4 s = vec4(mix(q.xy, q.zw, a.y), mix(q.xy, q.zw, b.y));
+    // By y and z of the end that each value uses: aa, ba, ab, bb.
+    vec4 low = vec4(r.xz, s.xz), rise = vec4(r.yw, s.yw) - low;
+    vec4 atA = low + rise * a.x, atB = low + rise * b.x;
+    return vec4(atA.x, (atB.x + atA.y + atA.z) / 3., (atA.w + atB.y + atB.z) / 3., atB.w);
+}
+
+// The part of a Bernstein polynomial between two fractions.
+void restrict_(inout float c[7], float from, float to) {
+    for (int r = 1; r < 7; ++r) {
+        for (int i = 6; i >= r; --i) c[i] = mix(c[i - 1], c[i], to);
+    }
+    from /= to;
+    for (int r = 1; r < 7; ++r) {
+        for (int i = 0; i < 7 - r; ++i) c[i] = mix(c[i], c[i + 1], from);
+    }
+}
+
+float polynomial(float c[7], float x) {
+    float y = 1. - x, x2 = x * x, x3 = x2 * x;
+    return ((((((c[0] * y + 6. * c[1] * x) * y + 15. * c[2] * x2) * y + 20. * c[3] * x3) * y +
+              15. * c[4] * x2 * x2) * y + 6. * c[5] * x2 * x3) * y) + c[6] * x3 * x3;
+}
+
+// The first fraction where the polynomial drops below zero, or -1. The curve lies
+// between its lowest and highest coefficient, and it has at most as many roots as the
+// coefficients have changes of sign. A part with neither answer is halved.
+float firstBelow(float c[7]) {
+    float from = 0., size = 1.;
+    float part[7] = c;
+    for (int step_ = 0; step_ < 64; ++step_) {
+        if (part[0] < 0.) return from;
+        int changes = 0;
+        for (int i = 1; i < 7; ++i) changes += int((part[i] < 0.) != (part[i - 1] < 0.));
+        if (changes == 0) {
+            from += size;
+            if (from >= 1.) return -1.;
+            size = min(2. * size, 1. - from);
+            part = c;
+            restrict_(part, from, from + size);
+        } else if (changes == 1) {
+            float low = 0., high = 1.;
+            for (int i = 0; i < 14; ++i) {
+                float mid = .5 * (low + high);
+                if (polynomial(part, mid) < 0.) high = mid;
+                else low = mid;
+            }
+            return from + size * high;
+        } else if (size < 1e-3) {
+            return from;
+        } else {
+            size *= .5;
+            restrict_(part, 0., .5);
+        }
+    }
+    return from;
+}
+
+// Between two bends, the weights along the ray are products of straight lines and each
+// leaf is one trilinear cell. The sum of weight times value is then a polynomial
+// of degree six. It has the sign of the field, because the total weight is positive. So
+// the search needs no steps along the ray and cannot jump over a thin part.
+float adaptiveWalk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
+    vec3 ahead = step(0., ray);
+    for (int piece = 0; piece < 2048 && t < end; ++piece) {
+        // Look up what lies just beyond the boundary.
+        vec3 p = clamp(origin + ray * (t + 1e-5), -1., 1.);
+        ivec3 cell = indexCell(p);
+        uvec2 entry = texelFetch(indexMap, cell, 0).rg;
+        uint count = entry.y & 65535u, clear = entry.y >> 16u;
+        // Every leaf is positive in this many index cells to each side.
+        float margin = float(max(clear, 1u) - 1u);
+        vec3 leave = (vec3(cell - 16) - margin + ahead * (1. + 2. * margin)) / 16.;
+        leave = (leave - origin) * inverse;
+        float next = min(min(leave.x, min(leave.y, leave.z)), end);
+        if (clear == 0u && next > t) {
+            for (uint i = 0u; i < count; ++i) {
+                Leaf l = listed(entry.x + i);
+                vec3 x = (p - l.low) / l.width;
+                vec3 enter = mix(vec3(l.cells + .25), vec3(-.25), ahead);
+                vec3 passed = mix(enter - x, x - enter, ahead);
+                bool inside = all(greaterThan(passed, vec3(0.)));
+                vec3 bend = inside ? nextBend(x, l.cells, ahead) : enter;
+                vec3 at = (l.low + bend * l.width - origin) * inverse;
+                // A leaf that is still ahead starts when the last axis comes in reach.
+                float event = inside ? min(at.x, min(at.y, at.z)) : max(at.x, max(at.y, at.z));
+                if (event > t + 1e-5) next = min(next, event);
+            }
+            float c[7] = float[7](0., 0., 0., 0., 0., 0., 0.);
+            vec3 start = origin + ray * t, stop = origin + ray * next;
+            for (uint i = 0u; i < count; ++i) {
+                Leaf l = listed(entry.x + i);
+                vec3 a = (start - l.low) / l.width, b = (stop - l.low) / l.width;
+                vec3 middle = .5 * (a + b), present = weightsAt(l, middle);
+                if (present.x * present.y * present.z == 0.) continue;
+                vec4 near, far;
+                vec3 inner = cellAt(l, middle);
+                cornersOf(l, inner, near, far);
+                vec4 v = cubicIn(near, far, a - inner, b - inner);
+                vec4 w = cubicOf(weightsAt(l, a), weightsAt(l, b));
+                c[0] += w.x * v.x;
+                c[1] += .5 * (w.x * v.y + w.y * v.x);
+                c[2] += .2 * (w.x * v.z + 3. * w.y * v.y + w.z * v.x);
+                c[3] += .05 * (w.x * v.w + 9. * (w.y * v.z + w.z * v.y) + w.w * v.x);
+                c[4] += .2 * (w.y * v.w + 3. * w.z * v.z + w.w * v.y);
+                c[5] += .5 * (w.z * v.w + w.w * v.z);
+                c[6] += w.w * v.w;
+            }
+            float found = firstBelow(c);
+            if (found >= 0.) return t + found * (next - t);
+        }
+        t = max(next, t + 1e-5);
+    }
+    return -1.;
 }
 
 // The region is one cell of the 8³ grid in codec.js. The outline is the leaf's.
 float cellCost(vec3 p, out vec3 uv, out float width) {
-    Leaf l = leafAt(p);
-    uv = l.uv;
-    width = l.width;
+    uvec2 entry = texelFetch(indexMap, indexCell(p), 0).rg;
+    float deepest = -1.;
+    for (uint i = 0u; i < (entry.y & 65535u); ++i) {
+        Leaf l = listed(entry.x + i);
+        float side = l.width * l.cells;
+        vec3 u = (p - l.low) / side, inside = min(u, 1. - u);
+        float depth = min(inside.x, min(inside.y, inside.z));
+        if (depth > deepest) {
+            deepest = depth;
+            uv = u;
+            width = side;
+        }
+    }
     ivec3 region = clamp(ivec3(floor(p * 4.)) + 4, ivec3(0), ivec3(7));
     return texelFetch(costs, region, 0).r;
 }

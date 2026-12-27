@@ -3,7 +3,7 @@
 // lists them. Nothing here depends on class names, layout or colours.
 import { createEngine } from "./engine.js";
 import { renderer } from "./render.js";
-import { lead, values, winners } from "./describe.js";
+import { values, winners } from "./describe.js";
 import { objects, imported, opening, budgets } from "./objects.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,7 +11,14 @@ const all = (selector) => [...document.querySelectorAll(selector)];
 const root = document.documentElement;
 const canvas = $("canvas");
 const slider = $("budget");
-const camera = { yaw: 0, tilt: 0, zoom: 2, shift: 0, divider: 0.5, view: opening.view };
+const camera = {
+    yaw: 0,
+    tilt: 0,
+    zoom: 2,
+    shift: 0,
+    divider: 0.5,
+    view: opening.view,
+};
 
 let gpu, engine, frame, settle, rotating;
 let model = objects[opening.object];
@@ -93,7 +100,6 @@ function show(result, from) {
     for (const [name, text] of Object.entries(values(result, from))) {
         for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
     }
-    root.dataset.lead = lead(result);
     const ahead = winners(result);
     for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
     // An import has no known thin parts and no field file.

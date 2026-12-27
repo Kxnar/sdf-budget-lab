@@ -8,7 +8,7 @@ jobs=4
 mkdir -p "$out/site/explorer" "$out/site/fields" "$out/objects"
 cp -R docs/live/. "$out/site/"
 cp -R docs/demo/. "$out/site/explorer/"
-core=(src/core/{allocation,brick,field,oracle,precision,surface}.cpp)
+core=(src/core/{allocation,brick,brick_solver,field,oracle,precision,surface}.cpp)
 flags="-std=c++17 -O3 -ffp-contract=off -Iinclude -DSDF_USE_AVX2_DISPATCH=0 -DSDF_USE_SSE2=0"
 native=${CXX:-c++}
 
@@ -21,7 +21,7 @@ commands() {
     done
 }
 {
-    commands wasm "em++ -fexceptions" "${core[@]}" src/apps/live.cpp
+    commands wasm "em++ -msimd128 -fexceptions" "${core[@]}" src/apps/live.cpp
     commands native "$native -Wall" "${core[@]}" src/apps/live_fields.cpp
     if [[ $check == --check ]]; then
         commands native "$native -Wall" tests/live_native.cpp
@@ -48,7 +48,7 @@ fields() {
 }
 fields &
 
-EMCC_CORES=1 BINARYEN_CORES=1 em++ -O3 -fexceptions "$out"/objects/wasm-*.o \
+EMCC_CORES=1 BINARYEN_CORES=1 em++ -O3 -msimd128 -fexceptions "$out"/objects/wasm-*.o \
     -sMODULARIZE -sEXPORT_NAME=LiveSolver -sENVIRONMENT=worker -sFILESYSTEM=0 \
     -sALLOW_MEMORY_GROWTH -sEXPORTED_FUNCTIONS=_malloc,_free \
     -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF64,UTF8ToString \

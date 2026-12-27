@@ -27,12 +27,16 @@ async function main() {
             const body = `<!doctype html><style>${style}</style><canvas id=a></canvas><canvas id=b>`;
             return route.fulfill({ contentType: "text/html", body });
         }
-        if (name.startsWith("fine/") && name.endsWith("field.glsl")) {
+        if (name.startsWith("fine/") && name.endsWith("grid.glsl")) {
             // The same walk over float samples of the source, for the original.
-            const text = fs.readFileSync(path.join(live, "field.glsl"), "utf8");
-            return route.fulfill({ body: text.replace("usampler3D grid", "sampler3D grid") });
+            const text = fs.readFileSync(path.join(live, "grid.glsl"), "utf8");
+            return route.fulfill({
+                body: text.replace("usampler3D grid", "sampler3D grid"),
+            });
         }
-        return route.fulfill({ path: path.join(live, name.replace("fine/", "")) });
+        return route.fulfill({
+            path: path.join(live, name.replace("fine/", "")),
+        });
     });
     await page.goto(url);
     await page.evaluate(async () => {
@@ -50,7 +54,8 @@ async function main() {
             const [yaw, tilt, zoom, shift] = cameras[id];
             return { yaw, tilt, zoom, shift, divider, view: "compare" };
         };
-        const flush = ({ gl }) => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        const flush = ({ gl }) =>
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
         window.drawFine = async (id) => {
             const { gl, loc, draw } = window.fine;
             const samples = new Float32Array(await get(id + ".fine"));
@@ -76,7 +81,10 @@ async function main() {
         window.drawField = async (id, kib, method, side) => {
             const brick = await get(`${id}-${kib}.brick`);
             const grid = await get(`${id}-${kib}.${method === "fitted" ? "fitted" : "grid"}`);
-            window.main.upload({ adaptive: { data: brick }, grid: { data: grid, side } });
+            window.main.upload({
+                adaptive: { data: brick },
+                grid: { data: grid, side },
+            });
             window.main.draw(view(id, method === "brick" ? 2 : -1), false);
             flush(window.main);
         };

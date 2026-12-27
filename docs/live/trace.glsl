@@ -12,64 +12,11 @@ float field(vec3 p) {
     return useGrid ? uniformGrid(p) : adaptive(p);
 }
 
-// Walk the ray through the cells of the chosen field. Along a ray, a trilinear
-// cell is a cubic, so its first crossing can be found without stepping. A hit is
-// the first point with a value below zero. No step can jump over a thin part.
-// `face` is set when a cell starts inside: its neighbour disagrees at that face.
-float walk(vec3 origin, vec3 ray, vec3 inverse, float t, float end, out vec3 face) {
-    face = vec3(0.);
-    vec3 entered = vec3(0.);
-    for (int i = 0; i < 512 && t < end; ++i) {
-        // Look up the cell just beyond the boundary.
-        vec3 uv, p = clamp(origin + ray * (t + 1e-5), -1., 1.);
-        Cell c;
-        if (useGrid) c = gridCell(p, uv);
-        else c = adaptiveCell(p, uv);
-        vec3 leave = (c.low + c.width * step(0., ray) - origin) * inverse;
-        float next = min(min(leave.x, min(leave.y, leave.z)), end);
-        if (c.lowest < 0. && next > t) {
-            vec3 from = (origin + ray * t - c.low) / c.width;
-            vec3 along = ray * (next - t) / c.width;
-            vec4 f;
-            for (int k = 0; k < 4; ++k) {
-                vec3 q = from + along * float(k) / 3.;
-                f[k] = valueIn(c, q);
-            }
-            if (f.x < 0.) {
-                face = entered;
-                return t;
-            }
-            // Cubic through values at 0, 1/3, 2/3 and 1.
-            float a = 4.5 * (f.w - f.x + 3. * (f.y - f.z));
-            float b = 9. * f.x - 22.5 * f.y + 18. * f.z - 4.5 * f.w;
-            float d = -5.5 * f.x + 9. * f.y - 4.5 * f.z + f.w;
-            // Split at the turning points. Each piece can cross zero only once.
-            vec2 turn = vec2(1.);
-            float root = b * b - 3. * a * d;
-            if (root > 0.) {
-                float q = -(b + (b < 0. ? -1. : 1.) * sqrt(root));
-                vec2 s = vec2(abs(a) > 1e-9 ? q / (3. * a) : 1., abs(q) > 1e-9 ? d / q : 1.);
-                s = clamp(s, 0., 1.);
-                turn = vec2(min(s.x, s.y), max(s.x, s.y));
-            }
-            float low = 0.;
-            for (int k = 0; k < 3; ++k) {
-                float high = k == 0 ? turn.x : k == 1 ? turn.y : 1.;
-                if (((a * high + b) * high + d) * high + f.x < 0.) {
-                    for (int j = 0; j < 14; ++j) {
-                        float mid = .5 * (low + high);
-                        if (((a * mid + b) * mid + d) * mid + f.x < 0.) high = mid;
-                        else low = mid;
-                    }
-                    return t + high * (next - t);
-                }
-                low = high;
-            }
-        }
-        entered = step(leave, vec3(next));
-        t = max(next, t + 1e-5);
-    }
-    return -1.;
+// The first point on the ray with a value below zero, or -1. Each method has its own
+// search, which solves for the crossing and cannot jump over a thin part.
+float walk(vec3 origin, vec3 ray, vec3 inverse, float t, float end) {
+    if (useGrid) return gridWalk(origin, ray, inverse, t, end);
+    return adaptiveWalk(origin, ray, inverse, t, end);
 }
 
 float shadow(vec3 p, vec3 light) {
@@ -114,8 +61,7 @@ void main() {
     vec3 entry = min(a,b), exitT = max(a,b);
     float t = max(entry.x,max(entry.y,entry.z));
     float end = min(exitT.x,min(exitT.y,exitT.z));
-    vec3 face;
-    t = walk(origin, ray, inv, max(t, 0.), end, face);
+    t = walk(origin, ray, inv, max(t, 0.), end);
     if (t < 0.) {
         pixel = vec4(0.);
         return;
@@ -140,8 +86,7 @@ void main() {
         float bytes = cellCost(clamp(p + 1e-5*ray, -1., 1.), uv, width);
         // Scale the grid pen by the projection of each plane onto the surface.
         vec3 tangent = sqrt(max(1. - n*n,vec3(.024)));
-        // On a face where two cells disagree, draw only that face's own outline.
-        vec3 border = min(uv,1.-uv) * width / tangent + 9.*face;
+        vec3 border = min(uv,1.-uv) * width / tangent;
         float edge = min(border.x,min(border.y,border.z));
         float line = smoothstep(.08*pitch,1.04*pitch,edge);
         color = costColor(bytes) * (.73 + .12*sky + .28*key*visibility);

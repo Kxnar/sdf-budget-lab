@@ -1,10 +1,12 @@
 // Decode stored payloads natively at every measurement point, for tests/live.cjs.
 // Arguments: directory, object number, budgets. For each budget it reads
 // <number>-<budget>.field and .grid from the directory and writes .points there.
-// Object 6 is a mesh, read from mesh.f64 as nine coordinates per triangle.
+// Object 6 is a mesh, read from mesh.f64 as nine coordinates per triangle. It is fitted
+// again here, and the payloads must be the same bytes.
 #include "../src/apps/live_scene.hpp"
 #include <fstream>
 #include <iostream>
+#include <optional>
 
 namespace {
 using namespace live;
@@ -70,10 +72,23 @@ int main(int argc, char** argv) {
         const Shape source = id == mesh_id ? read_mesh(out + "mesh.f64") : shape(id);
         check_training(source, id);
         const Probes probes(source);
+        // The field files come from a native fit already. Repeat the browser's fit of the
+        // mesh, which must give the same bytes.
+        std::optional<Scene> native;
+        if (id == mesh_id) {
+            native.emplace(source, id);
+        }
         for (int i = 3; i < argc; ++i) {
             const std::string base = out + argv[2] + "-" + argv[i];
             const StoredField field(read(base + ".field"));
             const ByteGrid grid(read(base + ".grid"));
+            if (native) {
+                const auto expected = native->solve(std::stoul(argv[i]));
+                if (expected.field.payload() != field.payload() ||
+                    expected.grid.payload() != grid.payload()) {
+                    throw std::logic_error(base + " differs from a native fit");
+                }
+            }
             const auto plain = ByteGrid::plain(probes.reference, std::stoul(argv[i]));
             // One row per point: whole volume, then near the surface, then centres.
             // The last two values are at the float32 position that a GPU can be given.

@@ -1,5 +1,5 @@
 #pragma once
-#include "sdf/brick.hpp"
+#include "sdf/brick_solver.hpp"
 
 // The solver's stored field, from fitting to queries. Everything that depends on
 // how a leaf is encoded is in this file and in docs/live/codec.js and codec.glsl.
@@ -8,12 +8,26 @@ namespace live {
 using namespace sdf;
 using Progress = std::function<void(double)>;
 
-// Built from the packed bytes alone, with query(p) and payload().
-using StoredField = BrickField;
+// Built from the packed bytes alone. A query blends the leaves around the point,
+// so the field has no steps where leaves meet.
+class StoredField {
+    BrickField field;
 
-inline std::size_t leaf_count(const StoredField& field) {
-    return field.leaves().size();
-}
+  public:
+    explicit StoredField(std::vector<unsigned char> payload) : field(std::move(payload)) {}
+
+    double query(Vec3 p) const {
+        return field.query_blended(p);
+    }
+
+    const std::vector<unsigned char>& payload() const {
+        return field.payload();
+    }
+
+    std::size_t leaf_count() const {
+        return field.leaves().size();
+    }
+};
 
 // The leaves' least-squares fit applied to one lattice, x fastest. The grid that
 // the page compares against gets these samples.
@@ -22,39 +36,44 @@ inline std::vector<double> fitted_samples(const Distance& source, std::size_t si
 }
 
 class Codec {
-    Distance source;
-    BrickTree tree;
+    BrickSolver solver;
 
-    static BrickTree fit(const Distance& source, const Samples& training, bool quick,
-                         const Progress& progress) {
+    static BrickSolver fit(const Distance& source, const Samples& training,
+                           const Progress& progress, std::size_t smallest, std::size_t largest) {
         BrickOptions options;
-        if (quick) {
-            options.parents_per_level = 1024;
-        }
-        // The distance queries that the candidates need, for the progress bar.
-        const double calls = 3.4e6 + 18688. * options.parents_per_level;
-        unsigned done = 0;
-        const Distance counted = [&](Vec3 p) {
-            if (++done % 262144 == 0) {
-                progress(std::min(1., done / calls));
+        // Every C++ library then writes the same payload.
+        options.ordered_ties = true;
+        // About as many distance queries as an object needs, for the progress bar.
+        constexpr double calls = 6e6;
+        // The solver keeps its source for later budgets, which report nothing.
+        const auto left = std::make_shared<std::size_t>(std::size_t(calls));
+        const Distance counted = [=, report = &progress](Vec3 p) {
+            if (*left && --*left % 65536 == 0) {
+                (*report)(1 - double(*left) / calls);
             }
             return source(p);
         };
-        return BrickTree(counted, training, options);
+        BrickSolver result(counted, training, options);
+        result.prepare(smallest, largest);
+        *left = 0;
+        return result;
     }
 
   public:
     static constexpr unsigned training_count = 131072;
 
-    // The slow part, once per object. The quick setting is for fitting in a browser.
-    // It splits 1,024 cells per level instead of the study's 4,096.
-    Codec(const Distance& f, const Samples& training, bool quick, const Progress& progress)
-        : source(f), tree(fit(f, training, quick, progress)) {}
+    // The slow part, once per object, for budgets in the given range.
+    Codec(const Distance& source, const Samples& training, const Progress& progress,
+          std::size_t smallest, std::size_t largest)
+        : solver(fit(source, training, progress, smallest, largest)) {}
 
     // Once per budget. Goes through the payload, so queries use only the stored bytes.
-    StoredField allocate(std::size_t bytes) const {
-        const auto plan = brick_allocate(tree, bytes);
-        return StoredField(BrickField(source, tree, plan).payload(), tree.domain);
+    StoredField allocate(std::size_t bytes) {
+        return StoredField(solver.solve(bytes).field.payload());
+    }
+
+    std::size_t oracle_calls() const {
+        return solver.stats().oracle_calls;
     }
 };
 } // namespace live

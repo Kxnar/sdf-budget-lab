@@ -69,7 +69,9 @@
                         aria-valuemax="100"
                         aria-valuenow="50"
                     >
-                        <svg viewBox="0 0 36 36"><path d="m14 13-5 5 5 5m8-10 5 5-5 5" /></svg>
+                        <svg viewBox="0 0 36 36">
+                            <path d="m14 13-5 5 5 5m8-10 5 5-5 5" />
+                        </svg>
                     </div>
                 </div>
                 <div id="legend" hidden>
@@ -84,7 +86,9 @@
                     <span>Drag to rotate</span>
                 </div>
                 <button id="reset" aria-label="Reset rotation" title="Reset rotation">
-                    <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" /></svg>
+                    <svg viewBox="0 0 24 24">
+                        <path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" />
+                    </svg>
                 </button>
                 <div id="fitting">
                     <label id="progressText" for="progress">Loading Orbital rings…</label>
@@ -102,6 +106,7 @@
                 <section id="result">
                     <h2 data-value="headline" aria-live="polite">—</h2>
                     <p data-value="errors">—</p>
+                    <p data-value="thinParts" data-thin-only>—</p>
                 </section>
                 <section id="control">
                     <label for="budget">Memory budget</label>
@@ -134,20 +139,34 @@
                                 <td data-value="adaptive.bytes">—</td>
                                 <td data-value="grid.bytes">—</td>
                             </tr>
-                            <tr data-thin-only>
-                                <th scope="row">Thin-part points still inside</th>
-                                <td data-value="adaptive.kept" data-measure="kept">—</td>
-                                <td data-value="grid.kept" data-measure="kept">—</td>
-                            </tr>
                             <tr>
                                 <th scope="row">Error near the surface</th>
                                 <td data-value="adaptive.near" data-measure="near">—</td>
                                 <td data-value="grid.near" data-measure="near">—</td>
                             </tr>
+                            <!-- Waiting for the cubic grid baseline from the brick study. -->
+                            <tr data-source="built-in">
+                                <th scope="row">The same, with a smoother reading of the grid</th>
+                                <td data-value="adaptive.near" data-measure="smooth">—</td>
+                                <td data-value="grid.smooth" data-measure="smooth">—</td>
+                            </tr>
                             <tr>
                                 <th scope="row">Error over the whole volume</th>
                                 <td data-value="adaptive.volume" data-measure="volume">—</td>
                                 <td data-value="grid.volume" data-measure="volume">—</td>
+                            </tr>
+                            <tr data-thin-only>
+                                <th scope="row">Thin-part points still inside</th>
+                                <td data-value="adaptive.kept" data-measure="kept">—</td>
+                                <td data-value="grid.kept" data-measure="kept">—</td>
+                            </tr>
+                            <tr data-source="built-in">
+                                <th scope="row">
+                                    Separate pieces, original has
+                                    <span data-value="original.pieces">—</span>
+                                </th>
+                                <td data-value="adaptive.pieces" data-measure="pieces">—</td>
+                                <td data-value="grid.pieces" data-measure="pieces">—</td>
                             </tr>
                         </tbody>
                     </table>
@@ -155,8 +174,8 @@
                         Both get the same limit and the same least-squares fit. Lower error is
                         better.
                         <span data-thin-only
-                            >The count is of known points inside the thin parts that stay inside the
-                            stored shape.</span
+                            >The last two rows also depend on how the grid is read. Here it is read
+                            with trilinear interpolation, which is the usual way.</span
                         >
                         <span data-source="built-in"
                             >These fields were computed beforehand by the native C++ solver and are
@@ -231,14 +250,13 @@
                         </button>
                     </div>
                     <p>
-                        The page opens on three thin rings at 8 KiB because thin parts are where the
-                        solver helps most. In 12 moved and tilted positions the solver kept every
-                        point inside the rings there. The 8-bit grid kept 56% to all of them, and
-                        the page shows a position near the middle. The solver has the lower error
-                        near the surface in all 66 saved cases. The grid has the lower whole-volume
-                        error in 24, including every object at 8 KiB. On the gear at 8 and 12 KiB it
-                        also keeps more thin-part points. The solver often leaves loose pieces
-                        around the gear and the cube.
+                        The page opens on three thin rings at 8 KiB. In 12 moved and tilted
+                        positions the solver kept every point inside the rings there. The 8-bit grid
+                        kept 56% to all of them, and the page shows a position near the middle. The
+                        solver has the lower error near the surface in all 66 saved cases. The grid
+                        has the lower whole-volume error in 25, including every object at 8 KiB. On
+                        the gear at 8 and 12 KiB it also keeps more thin-part points. The solver
+                        leaves loose pieces around the gear or the cube in 9 of their 22 cases.
                     </p>
                     <button id="upload">
                         <svg viewBox="0 0 20 20">
@@ -248,7 +266,7 @@
                     </button>
                     <input id="file" type="file" accept=".obj,.stl" hidden />
                     <p>
-                        Your mesh stays on this device. Nothing is uploaded. Fitting takes about 30
+                        Your mesh stays on this device. Nothing is uploaded. Fitting takes about 10
                         seconds for a mesh with 1,000 triangles, and longer for larger ones.
                     </p>
                     <p id="error" role="alert" hidden></p>
@@ -272,8 +290,7 @@
                     solver measures the error of many possible bricks and then picks the set with
                     the lowest total error under the budget. Here it uses
                     <span data-value="adaptive.leaves">—</span> bricks. The six objects use the same
-                    settings. An imported mesh is given fewer cells to split, up to 1,024 per level
-                    where the six objects get 4,096, so that it can be fitted in the browser.
+                    settings, and so does an imported mesh.
                 </p>
                 <p data-source="built-in">
                     The fields for the six objects were computed beforehand by the native build of
@@ -288,10 +305,11 @@
                 </p>
                 <p>
                     The 8-bit grid is the largest cube of 8-bit samples that fits the same budget.
-                    Here that is <span data-value="grid.side">—</span> samples per side. Its samples
-                    get the same least-squares fit as the samples in a brick. A plain grid stores
-                    the exact distance at each sample point, rounded to 8 bits. With the same number
-                    of samples it has an error of <span data-value="plain.near">—</span> near the
+                    Here that is
+                    <span data-value="grid.side">—</span> samples per side. Its samples get the same
+                    least-squares fit as the samples in a brick. A plain grid stores the exact
+                    distance at each sample point, rounded to 8 bits. With the same number of
+                    samples it has an error of <span data-value="plain.near">—</span> near the
                     surface and <span data-value="plain.volume">—</span> over the whole volume<span
                         data-thin-only
                         >, and <span data-value="plain.kept">—</span> thin-part points still
@@ -304,23 +322,47 @@
                     shape, mostly on centre lines. The page counts those that are still inside the
                     stored shape. The count does not check thickness, breaks between points or extra
                     pieces. Errors are mean absolute differences from the original at 4,096 points
-                    each, across a cube two units wide and within 0.02 of the surface. None of these
-                    points are used for fitting.
+                    each, across the box and within 0.02 of the surface. None of these points are
+                    used for fitting.
+                </p>
+                <p>
+                    The box is the cube that both methods store. It is two units wide, and the shape
+                    lies inside it. The error near the surface is also shown as a percentage of that
+                    width, so an error of 0.01 units is 0.5%.
+                </p>
+                <p>
+                    The grid is read with trilinear interpolation, which blends the eight samples
+                    around a point. Catmull-Rom interpolation blends 64 and is smoother. In a
+                    separate study with 20 other shapes at six sizes, the same grids read that way
+                    left 47 loose pieces instead of 235 and kept 97.5% of the thin-part points
+                    instead of 83.7%. The bricks left 23 and kept 99.6%. The smoother grids had 12
+                    bad meshes out of 120, fewer than the 17 of the bricks. A bad mesh has a wrong
+                    number of pieces or holes, or an open edge.
+                </p>
+                <p>
+                    A grid whose samples are fitted again for Catmull-Rom has the lowest error near
+                    the surface of the 8-bit grids in that study. Its mean was 0.16% of the box
+                    width, against 0.27% for the trilinear grid and 0.08% for the bricks. The bricks
+                    were lower in all 120 cases, by 66% at the median.
                 </p>
                 <p data-source="built-in">
-                    The original here is made of <span data-value="original.pieces">—</span>
+                    The original here is made of
+                    <span data-value="original.pieces">—</span>
                     separate pieces. The solver's version has
                     <span data-value="adaptive.pieces">—</span> and the 8-bit grid's has
                     <span data-value="grid.pieces">—</span>. Pieces are counted on a lattice of 129
                     points per side, so a gap or fragment smaller than 1/64 of a unit can be missed.
                     Parts that touch count as one. Over the 66 saved cases the solver's count is
-                    closer to the original in 5, the grid's in 16 and the rest are equal. Those 5
-                    are the ring and the orbital rings, and the 16 are the gear and the cube.
+                    closer to the original in 7, the grid's in 8 and the rest are equal. Those 7 are
+                    on the ring, the orbital rings and the cube, and the 8 on the gear and the cube.
                 </p>
                 <p>
                     Each brick is fitted on its own, so neighbouring bricks can disagree where they
-                    meet. That shows as steps, gaps or loose fragments. The gear and the cube show
-                    it most. They are part of the stored field, so the page draws them as they are.
+                    meet. A query near the face of a brick therefore takes a weighted average of the
+                    bricks around it, which leaves no steps. The weight of a brick falls to zero a
+                    quarter of its own cell beyond its face. This makes a query slower than on a
+                    grid. Sharp edges can still look uneven, and a loose fragment can remain. Those
+                    are part of the stored field, so the page draws them as they are.
                 </p>
                 <p>
                     The grid's result also depends on where its samples land. At 4, 6 and 8 KiB it

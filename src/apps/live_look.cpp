@@ -76,8 +76,8 @@ int main(int argc, char** argv) {
     const unsigned id = std::stoul(argv[2]);
     const std::string base = std::string(argv[1]) + "/" + argv[2];
     // Half of one step of the 8 KiB grid, which has 20 samples per side.
-    const Scene scene(id == moved_ring ? moved_ring_shape(1. / 19) : shape(id),
-                      id == moved_ring ? ring_id : id);
+    Scene scene(id == moved_ring ? moved_ring_shape(1. / 19) : shape(id),
+                id == moved_ring ? ring_id : id);
     const auto& probes = scene.probes;
     std::ostringstream out;
     out << "{\"id\":" << id << ",\"total\":" << probes.centres.size()
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
         save(".grid", plain.payload());
         save(".fitted", solution.grid.payload());
         out << ",\"" << argv[i] << "\":{\"side\":" << plain.resolution()
-            << ",\"leaves\":" << leaf_count(solution.field);
+            << ",\"leaves\":" << solution.field.leaf_count();
         describe(out, probes, "brick", solution.field);
         describe(out, probes, "grid", plain);
         describe(out, probes, "fitted", solution.grid);
