@@ -1,5 +1,10 @@
 # SDF Budget Lab
 
+How should you spend 32 KiB to preserve a thin 3D shape?
+
+A C++17 solver decides where to add detail and how many bits to spend per sample.
+Python experiments measure average error, tail risk and CPU query time.
+
 ![The 32 KiB washer passes the mesh check, but red rays miss its edges.](docs/ray-view.png)
 
 **[Turn the shapes in your browser](https://kxnar.github.io/sdf-budget-lab/).**
@@ -7,18 +12,13 @@ Drag the washer to see which rays miss. Switch to the thin ring and move the gri
 from 32 to 96 KiB to bring it back. The [demo notes](docs/demo/README.md) explain how
 to regenerate the fields and open the explorer offline.
 
-The [guarded fit](docs/guarded.md) passed all 96 mesh checks, but missed 246 rays
-where the original fit missed 38. The explorer counts rays from your current
-view separately.
+On the [rounded box](docs/generalization-v2-current-interpretation.md), the field passed
+at **25% less storage** than the strongest tested 8-bit baseline across all five seeds.
 
-A [closer check of surface crossings](docs/generalization-v2-current-interpretation.md)
-overturned 15 earlier passes. The rounded box still passed at 196,500 bytes on all
-five seeds, 25% less storage than the strongest tested 8-bit baseline.
+[Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
-## How should you spend 32 KiB to preserve a thin 3D shape?
-
-A C++17 solver decides where to add detail and how many bits to spend per sample.
-Python experiments measure average error, tail risk and CPU query time.
+<details>
+<summary>Ring, allocation and error studies</summary>
 
 A signed distance field (SDF) tells you how far a point is from a surface. Negative means inside,
 positive means outside. In the experiment below, **the uniform grid had the lowest mean
@@ -56,80 +56,12 @@ behind unchosen parents. That gave a [second check of optimality][cert] independ
 dynamic program. In a [synthetic test](tests/test_allocation.cpp), an initially costly
 split unlocks a better one. Greedy finishes with a loss of 15. The exact solver achieves 9.
 
-In a [later stress test](docs/allocation-bounds.md) on three analytic shapes, greedy
-missed the minimum in 133 of 1,116 cases across four ways of measuring error.
-Grouping a costly split with the ones it unlocks gives a lower bound on the best
-possible loss at each budget.
+[When greedy allocation falls short](docs/allocation-bounds.md)
 
 [cert]: docs/allocation-v1/certificates.csv
 
-## How fast can the packed field run?
-
 The [packed field](include/sdf/precision.hpp) stores the tree in one contiguous buffer.
-Each four-byte descriptor uses its two low bits to identify a branch or a leaf encoding.
-An 8-bit leaf takes **20 bytes** including metadata, down from **36 bytes** for
-float32. That leaves room for finer cells. In the original
-[precision study](docs/precision-study.md), 8-bit fields reduced near-surface root mean
-squared error by **31%** at 16 KiB, but took longer to query.
-
-The [optimised query](src/core/precision.cpp) follows offsets to a leaf and decodes
-eight distances together using AVX2 and FMA on supported x86-64 builds. It keeps
-the interpolation sum in the same order.
-
-Across four shapes and four memory caps, **median 8-bit query time fell 43.67%**
-on a quiet Ryzen 7 5700U (95% interval 43.26 to 43.87%). All 384 pairs were faster. The
-predictions matched bit for bit and the fields used the same number of bytes.
-
-| Measurement | Before | After | Reduction |
-|---|---:|---:|---:|
-| 8-bit query on the torus at 16 KiB | 34.22 ns | 19.64 ns | 42.69% |
-| Float32 query on the torus at 16 KiB | 27.25 ns | 19.28 ns | 29.39% |
-| Distance evaluations for a depth-five tree | 299,592 | 35,937 | 88.0% |
-| Precision tree construction on the [torus mesh](fixtures/torus.off) | 1,160 ms | 185 ms | 84.0% |
-
-The [tree builder](src/core/allocation.cpp) can reuse distances where adjacent cells
-share a corner. At depth five, 37,449 nodes need only 33³ distinct corner samples.
-The builder releases about 141 KiB of scratch space when it finishes. For deterministic
-distance functions, callers can opt in with `CornerEvaluation::deduplicated`. If rounding
-would change a corner coordinate, the builder falls back to evaluating each corner.
-
-<details>
-<summary>Benchmark conditions and the remaining cost of compression</summary>
-
-The [before and after builds](https://github.com/Kxnar/sdf-budget-lab/compare/abc5b1d...8d19567)
-ran on a Ryzen 7 5700U. The [CPU benchmark](docs/cpu-benchmark.md#gcc-historical-comparison)
-used Linux, GCC 16.2.1, Release, CGAL off and AVX2/FMA on the optimised path.
-Each build queried the same 32,768 points one at a time after warming up. The builds
-alternated which went first over 24 pairs per shape and cap (8, 16, 32 and 64 KiB).
-The one-minute load rose from 0.45 to 1.01 on 16 threads. An
-[earlier run](docs/cpu-benchmark.md#earlier-gcc-run) gave 43.73%.
-
-The table gives the median time for each build. The percentage reduction was
-calculated within each pair. The median reductions for each shape and cap ranged
-from 36.05% to 49.57%. The median of those 16 reductions was 43.67%.
-
-The separate mesh test used Clang 23.1.5 and CGAL EPICK over six alternating pairs.
-It timed tree construction, including temporary storage, before the solver selected
-and packed the final field.
-
-At a fixed budget, the two encodings can choose different trees. A separate 48-round
-test gave float32 the exact same splits as the 8-bit field, using 29,028 bytes.
-The median time gap fell from **7.34 to 2.03 ns per query** (72.3%). This comparison
-holds traversal depth fixed but cannot separate decoding time from memory layout
-and cache effects.
-
-Two later changes were timed separately, against different starting points. Their
-reductions do not add to the one above.
-
-- [Single queries](docs/cpu-benchmark.md#serial-packed-queries-after-the-batch-work) took a
-  further 11.08 to 16.42% less time across three compiler builds.
-- If you already have an array of points, `query_batch` can work on several at once. 8-bit
-  batches of `Vec3` points took [43.05 to 45.56% less time][batch] than a loop over the
-  optimised query.
-
-[batch]: docs/cpu-benchmark.md#quiet-batch-repeat-after-the-rounding-fix
-
-</details>
+[Storage and query costs](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
 ## Does optimising the worst 1% protect the shape?
 
@@ -153,14 +85,12 @@ When the [query mix was uncertain](docs/robust-study.md), minimising worst-case 
 cut the cost of guessing wrong by **16.6%**. Near-surface MAE rose **7.1%**, missing
 the 5% limit.
 
-Checking a field also costs distance evaluations. With 1,000 labels each,
-[stratified sampling](docs/variance-study.md) gave **39.2%** lower MAE estimator variance
-than ordinary Monte Carlo and **11.2%** lower field selection regret, averaged over six
-fixed menus. Regret rose slightly on two of them. Even 512 stratified labels beat 1,000
-ordinary ones, by 24.9% and 21.1%.
+[Sampling and field selection](docs/variance-study.md)
 
 [pairs]: docs/tail-v1/tail-evaluation-v1-paired.csv
 [verify]: scripts/tail/tail_evidence.py
+
+</details>
 
 <details>
 <summary>What held up on unseen shapes and real meshes?</summary>

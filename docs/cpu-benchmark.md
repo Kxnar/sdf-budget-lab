@@ -530,3 +530,71 @@ NanoVDB truncates distances outside its band, which inflates whole-domain errors
 [Build and run](../scripts/cpu/nanovdb_study.py) · [Run details and column definitions](nanovdb/run.json)
 
 [Follow-up with sparse depth-eight fits](sparse-precision.md)
+
+## How fast can the packed field run?
+
+The [packed field](../include/sdf/precision.hpp) stores the tree in one contiguous buffer.
+Each four-byte descriptor uses its two low bits to identify a branch or a leaf encoding.
+An 8-bit leaf takes **20 bytes** including metadata, down from **36 bytes** for
+float32. That leaves room for finer cells. In the original
+[precision study](precision-study.md), 8-bit fields reduced near-surface root mean
+squared error by **31%** at 16 KiB, but took longer to query.
+
+The [optimised query](../src/core/precision.cpp) follows offsets to a leaf and decodes
+eight distances together using AVX2 and FMA on supported x86-64 builds. It keeps
+the interpolation sum in the same order.
+
+Across four shapes and four memory caps, **median 8-bit query time fell 43.67%**
+on a quiet Ryzen 7 5700U (95% interval 43.26 to 43.87%). All 384 pairs were faster. The
+predictions matched bit for bit and the fields used the same number of bytes.
+
+The query rows come from the [quiet run](cpu-v1/quiet/cells.csv). The mesh and
+matched-tree comparisons below are the published [README figures](https://github.com/Kxnar/sdf-budget-lab/blob/795081dd853220f8150b6f161563a507cd0a3261/README.md#how-fast-can-the-packed-field-run).
+
+| Measurement | Before | After | Reduction |
+|---|---:|---:|---:|
+| 8-bit query on the torus at 16 KiB | 34.22 ns | 19.64 ns | 42.69% |
+| Float32 query on the torus at 16 KiB | 27.25 ns | 19.28 ns | 29.39% |
+| Distance evaluations for a depth-five tree | 299,592 | 35,937 | 88.0% |
+| Precision tree construction on the [torus mesh](../fixtures/torus.off) | 1,160 ms | 185 ms | 84.0% |
+
+The [tree builder](../src/core/allocation.cpp) can reuse distances where adjacent cells
+share a corner. At depth five, 37,449 nodes need only 33³ distinct corner samples.
+The builder releases about 141 KiB of scratch space when it finishes. For deterministic
+distance functions, callers can opt in with `CornerEvaluation::deduplicated`. If rounding
+would change a corner coordinate, the builder falls back to evaluating each corner.
+
+### Benchmark conditions and the remaining cost of compression
+
+The [before and after builds](https://github.com/Kxnar/sdf-budget-lab/compare/abc5b1d...8d19567)
+ran on a Ryzen 7 5700U. The [CPU benchmark](#gcc-historical-comparison)
+used Linux, GCC 16.2.1, Release, CGAL off and AVX2/FMA on the optimised path.
+Each build queried the same 32,768 points one at a time after warming up. The builds
+alternated which went first over 24 pairs per shape and cap (8, 16, 32 and 64 KiB).
+The one-minute load rose from 0.45 to 1.01 on 16 threads. An
+[earlier run](#earlier-gcc-run) gave 43.73%.
+
+The table gives the median time for each build. The percentage reduction was
+calculated within each pair. The median reductions for each shape and cap ranged
+from 36.05% to 49.57%. The median of those 16 reductions was 43.67%.
+
+The separate mesh test used Clang 23.1.5 and CGAL EPICK over six alternating pairs.
+It timed tree construction, including temporary storage, before the solver selected
+and packed the final field.
+
+At a fixed budget, the two encodings can choose different trees. A separate 48-round
+test gave float32 the exact same splits as the 8-bit field, using 29,028 bytes.
+The median time gap fell from **7.34 to 2.03 ns per query** (72.3%). This comparison
+holds traversal depth fixed but cannot separate decoding time from memory layout
+and cache effects.
+
+Two later changes were timed separately, against different starting points. Their
+reductions do not add to the one above.
+
+- [Single queries](#serial-packed-queries-after-the-batch-work) took a
+  further 11.08 to 16.42% less time across three compiler builds.
+- If you already have an array of points, `query_batch` can work on several at once. 8-bit
+  batches of `Vec3` points took [43.05 to 45.56% less time][batch] than a loop over the
+  optimised query.
+
+[batch]: #quiet-batch-repeat-after-the-rounding-fix
