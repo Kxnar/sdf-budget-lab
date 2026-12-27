@@ -338,7 +338,7 @@ inline Solid fresh(int id, std::uint64_t seed) {
         std::vector<Vec3> v;
         double height = .20 + .12 * c;
         if (id == 10) {
-            const double outer = .55 + .10 * a, inner = outer * (.50 + .10 * b);
+            const double outer = .55 + .10 * a, inner = outer * (.62 + .10 * b);
             for (int i = 0; i < 10; ++i) {
                 v.push_back(circle(pi * i / 5) * (i % 2 ? inner : outer));
             }

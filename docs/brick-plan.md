@@ -64,6 +64,11 @@ of them has been drawn yet with any seed. The generator will first be checked on
 A fault found there may be fixed before the final run. The final seed is run once, and
 no shape is replaced.
 
+**Amendment after the generator check, before the final run.** On seed 118201 the exact
+star broke into two pieces on the 129³ mesh grid, because its tips were sharper than the
+grid could follow. The inner radius rose from 0.50–0.60 to 0.62–0.72 of the outer one.
+All sixteen exact shapes then matched their known topology. No field had been built.
+
 ## Measures
 
 Six budgets: 4, 8, 16, 32, 64 and 128 KiB, so 96 cases per method.
