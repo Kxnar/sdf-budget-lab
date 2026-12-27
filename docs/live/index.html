@@ -3,114 +3,146 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>SDF Budget Lab · Live allocator</title>
+        <title>SDF Budget Lab · Storing a 3D shape</title>
         <meta
             name="description"
-            content="Drag a memory budget and compare a C++ octree solver with an 8-bit grid of the same size."
+            content="Compare a C++ solver and an 8-bit grid under the same file size limit."
         />
         <link rel="stylesheet" href="style.css" />
         <script type="module" src="app.js"></script>
     </head>
     <body>
         <header>
-            <h1>
-                <svg viewBox="0 0 32 34" aria-hidden="true">
-                    <path
-                        d="M16 1 31 9.5 16 18 1 9.5Z M16 18V33L1 24.5v-15 M16 33l15-8.5v-15 M8.5 5.25l15 8.5v15 M8.5 13.75l15-8.5 M16 25.5l15-8.5 M23.5 21.25l7.5-4.25"
-                    />
-                </svg>
-                SDF Budget Lab
-            </h1>
+            <strong>SDF Budget Lab</strong>
+            <h1>Storing a 3D shape in <span data-value="budget">8</span> KiB</h1>
             <nav aria-label="Project">
-                <a href="explorer/">Field explorer</a>
+                <a href="#how">How it works</a>
                 <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
                     >Studies</a
                 >
-                <a href="https://github.com/Kxnar/sdf-budget-lab">GitHub ↗</a>
+                <a href="https://github.com/Kxnar/sdf-budget-lab">GitHub</a>
             </nav>
         </header>
-
         <main>
-            <section id="stage" aria-label="3D object" aria-busy="true">
-                <canvas
-                    id="canvas"
-                    tabindex="0"
-                    aria-label="Rotate the object with the arrow keys. Home resets the view."
-                ></canvas>
-                <div id="views" role="group" aria-label="View">
-                    <button data-view="compare" aria-pressed="true">
-                        <svg viewBox="0 0 20 20">
-                            <path d="M10 1v18 M7 4H2v12h5 M13 4h5v12h-5" />
-                        </svg>
-                        Compare
-                    </button>
-                    <button data-view="surface" aria-pressed="false">
-                        <svg viewBox="0 0 20 20">
-                            <circle cx="10" cy="10" r="7.5" />
-                            <path d="M5 10a5 5 0 0 1 5-5" />
-                        </svg>
-                        Solver only
-                    </button>
-                    <button data-view="cost" aria-pressed="false">
-                        <svg viewBox="0 0 20 20">
-                            <path d="M2 2h16v16H2ZM2 10h16M10 2v16M14 2v8M10 6h8" />
-                        </svg>
-                        Cell cost
-                    </button>
-                </div>
-                <div id="split">
-                    <span>Solver</span><span>8-bit grid</span>
-                    <div
-                        id="divider"
-                        role="slider"
+            <div class="comparison">
+                <section id="stage" aria-label="3D object" aria-busy="true">
+                    <canvas
+                        id="canvas"
                         tabindex="0"
-                        aria-label="Solver share of the view"
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        aria-valuenow="50"
-                    >
-                        <svg viewBox="0 0 36 36">
-                            <path d="m14 13-5 5 5 5m8-10 5 5-5 5" />
-                        </svg>
+                        aria-label="Drag or use the arrow keys to rotate. Home resets the view."
+                    ></canvas>
+                    <div id="split">
+                        <div
+                            id="divider"
+                            role="slider"
+                            tabindex="0"
+                            aria-label="Solver share of the view"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow="50"
+                        >
+                            <span></span>
+                        </div>
                     </div>
-                </div>
-                <div id="legend" hidden>
-                    <span>Bytes per region</span>
-                    <span><i></i>16</span>
-                    <span><i></i>64</span>
-                    <span><i></i>256</span>
-                    <span><i></i>1,024+</span>
-                </div>
-                <div id="caption">
-                    <strong data-value="name">—</strong>
-                    <span>Drag to rotate</span>
-                </div>
-                <button id="reset" aria-label="Reset rotation" title="Reset rotation">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6" />
-                    </svg>
-                </button>
-                <div id="fitting">
-                    <label id="progressText" for="progress">Loading Orbital rings…</label>
-                    <progress id="progress" max="1" value="0"></progress>
-                    <button id="cancel">Cancel</button>
-                </div>
-                <p id="fallback" hidden>
-                    This view needs WebGL 2.
-                    <a href="explorer/">Open the saved fields and slices</a>.
-                </p>
-                <noscript>Enable JavaScript for the live solver.</noscript>
-            </section>
-
-            <aside>
-                <section id="result">
-                    <h2 data-value="headline" aria-live="polite">—</h2>
-                    <p data-value="errors">—</p>
-                    <p data-value="thinParts" data-thin-only>—</p>
+                    <div id="legend" hidden>
+                        <span>Bytes per region</span>
+                        <span><i></i>16</span>
+                        <span><i></i>64</span>
+                        <span><i></i>256</span>
+                        <span><i></i>1,024+</span>
+                    </div>
+                    <div id="fitting">
+                        <label id="progressText" for="progress" role="status"
+                            >Loading Orbital rings…</label
+                        >
+                        <small>Your file stays in this browser.</small>
+                        <progress id="progress" max="1" value="0"></progress>
+                        <button id="cancel">Cancel</button>
+                    </div>
+                    <p id="unavailable">Choose another shape or try loading this one again.</p>
+                    <p id="fallback" hidden>
+                        This view needs WebGL 2.
+                        <a href="explorer/">Open the saved fields and slices</a>.
+                    </p>
+                    <noscript>Enable JavaScript for the live solver.</noscript>
                 </section>
-                <section id="control">
-                    <label for="budget">Memory budget</label>
+                <table aria-label="Results at the selected file size">
+                    <thead>
+                        <tr>
+                            <th scope="colgroup" colspan="2" data-measure="lead">
+                                <span class="method">Solver</span>
+                                <span class="note">Average error near the surface</span>
+                                <span class="large"
+                                    ><span data-value="adaptive.lead">—</span
+                                    ><small data-value="lead.unit"></small
+                                ></span>
+                                <span class="note" data-value="adaptive.leadNote"></span>
+                            </th>
+                            <th scope="colgroup" colspan="2" data-measure="lead">
+                                <span class="method">8-bit grid</span>
+                                <span class="note">Average error near the surface</span>
+                                <span class="large"
+                                    ><span data-value="grid.lead">—</span
+                                    ><small data-value="lead.unit"></small
+                                ></span>
+                                <span class="note" data-value="grid.leadNote"></span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Bytes used</th>
+                            <td data-value="adaptive.bytes">—</td>
+                            <th aria-hidden="true">Bytes used</th>
+                            <td data-value="grid.bytes">—</td>
+                        </tr>
+                        <tr data-thin-only>
+                            <th scope="row">Thin-part points kept</th>
+                            <td data-value="adaptive.kept" data-measure="kept">—</td>
+                            <th aria-hidden="true">Thin-part points kept</th>
+                            <td data-value="grid.kept" data-measure="kept">—</td>
+                        </tr>
+                        <tr data-source="built-in">
+                            <th scope="row">
+                                Separate pieces
+                                <span class="wide"
+                                    >(original <span data-value="original.pieces">—</span>)</span
+                                >
+                            </th>
+                            <td data-value="adaptive.pieces" data-measure="pieces">—</td>
+                            <th aria-hidden="true">
+                                Separate pieces
+                                <span class="wide"
+                                    >(original <span data-value="original.pieces">—</span>)</span
+                                >
+                            </th>
+                            <td data-value="grid.pieces" data-measure="pieces">—</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Whole-volume error</th>
+                            <td data-value="adaptive.volume" data-measure="volume">—</td>
+                            <th aria-hidden="true">Whole-volume error</th>
+                            <td data-value="grid.volume" data-measure="volume">—</td>
+                        </tr>
+                        <tr id="smooth" hidden>
+                            <th scope="row">8-bit grid, smoother reading</th>
+                            <td data-value="grid.smooth" data-measure="smooth">—</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="views" role="group" aria-label="View">
+                <button data-view="compare" aria-pressed="true">Compare</button>
+                <button data-view="surface" aria-pressed="false">Solver only</button>
+                <button data-view="cost" aria-pressed="false">Cell cost</button>
+                <button id="reset" title="Reset rotation">Reset view</button>
+            </div>
+            <section id="control" aria-label="File size limit">
+                <div class="size">
+                    <label for="budget">File size</label>
                     <output for="budget"><span data-value="budget">8</span> KiB</output>
+                </div>
+                <div class="ruler">
                     <input
                         id="budget"
                         type="range"
@@ -119,168 +151,88 @@
                         value="2"
                         aria-valuetext="8 KiB"
                     />
-                    <div id="ticks" aria-hidden="true">
-                        <span>4</span><span>8</span><span>16</span><span>32</span><span>64</span
-                        ><span>128</span>
-                    </div>
-                </section>
-                <section id="numbers" aria-label="Measured results">
-                    <table>
-                        <thead>
-                            <tr>
-                                <td></td>
-                                <th scope="col">Solver</th>
-                                <th scope="col">8-bit grid</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <th scope="row">Bytes</th>
-                                <td data-value="adaptive.bytes">—</td>
-                                <td data-value="grid.bytes">—</td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Error near the surface</th>
-                                <td data-value="adaptive.near" data-measure="near">—</td>
-                                <td data-value="grid.near" data-measure="near">—</td>
-                            </tr>
-                            <!-- Waiting for the cubic grid baseline from the brick study. -->
-                            <tr data-source="built-in">
-                                <th scope="row">8-bit grid, smoother reading</th>
-                                <td></td>
-                                <td data-value="grid.smooth" data-measure="smooth">—</td>
-                            </tr>
-                            <tr>
-                                <th scope="row">Error over the whole volume</th>
-                                <td data-value="adaptive.volume" data-measure="volume">—</td>
-                                <td data-value="grid.volume" data-measure="volume">—</td>
-                            </tr>
-                            <tr data-thin-only>
-                                <th scope="row">Thin-part points still inside</th>
-                                <td data-value="adaptive.kept" data-measure="kept">—</td>
-                                <td data-value="grid.kept" data-measure="kept">—</td>
-                            </tr>
-                            <tr data-source="built-in">
-                                <th scope="row">
-                                    Separate pieces, original has
-                                    <span data-value="original.pieces">—</span>
-                                </th>
-                                <td data-value="adaptive.pieces" data-measure="pieces">—</td>
-                                <td data-value="grid.pieces" data-measure="pieces">—</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    <p>
-                        Both get the same limit and the same least-squares fit. Lower error is
-                        better.
-                        <span data-source="built-in"
-                            >The smoother reading is the error near the surface of a grid fitted
-                            again for Catmull-Rom interpolation.</span
-                        >
-                        <span data-thin-only
-                            >The last two rows also depend on how the grid is read. Here it is read
-                            with trilinear interpolation, which is the usual way.</span
-                        >
-                        <span data-source="built-in"
-                            >These fields were computed beforehand by the native C++ solver and are
-                            loaded from a file.</span
-                        >
-                        <span data-source="import" hidden
-                            >Your mesh was fitted in this browser.</span
-                        >
-                    </p>
-                </section>
-                <section id="objects">
-                    <h2>Object</h2>
-                    <div role="group" aria-label="Choose an object">
-                        <button data-object="ring" aria-pressed="false" title="Thin ring">
-                            <svg viewBox="0 0 48 48">
-                                <ellipse cx="24" cy="24" rx="21" ry="12" />
-                            </svg>
-                            Ring
-                        </button>
-                        <button data-object="orbits" aria-pressed="true" title="Orbital rings">
-                            <svg viewBox="0 0 48 48">
-                                <circle cx="24" cy="24" r="5" />
-                                <ellipse
-                                    cx="24"
-                                    cy="24"
-                                    rx="22"
-                                    ry="10"
-                                    transform="rotate(-37 24 24)"
-                                />
-                                <ellipse
-                                    cx="24"
-                                    cy="24"
-                                    rx="19"
-                                    ry="9"
-                                    transform="rotate(53 24 24)"
-                                />
-                            </svg>
-                            Orbits
-                        </button>
-                        <button data-object="spring" aria-pressed="false" title="Coil spring">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="M10 12C9 6 36 1 38 8S12 26 10 18 36 5 38 16 12 35 10 26 36 14 38 24 12 43 10 34 36 22 38 32C39 37 22 43 13 43"
-                                />
-                            </svg>
-                            Spring
-                        </button>
-                        <button data-object="gear" aria-pressed="false" title="Spur gear">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="M20 4h8l1 5 3 1 5-3 5 6-3 4 1 3 5 1v7l-5 1-1 3 3 5-6 5-4-3-3 1-1 5h-8l-1-5-3-1-4 3-6-5 3-5-1-3-5-1v-7l5-1 1-3-3-4 5-6 5 3 3-1Z"
-                                />
-                                <circle cx="24" cy="24" r="7" />
-                            </svg>
-                            Gear
-                        </button>
-                        <button data-object="cube" aria-pressed="false" title="Drilled cube">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="m24 3 19 10v22L24 45 5 35V13Zm0 42V23L5 13m19 10 19-10M15 8l19 10v22M34 8 15 18v22M5 24l19 10 19-10"
-                                />
-                            </svg>
-                            Cube
-                        </button>
-                        <button data-object="knot" aria-pressed="false" title="Trefoil knot">
-                            <svg viewBox="0 0 48 48">
-                                <path
-                                    d="M15 31C5 30 2 20 6 15c5-6 17-1 25 7 8 9 4 19-4 20-9 2-15-7-11-16 5-12 20-18 26-11 6 9-4 18-14 17-13-1-20-11-13-21 5-8 18-5 19 5"
-                                />
-                            </svg>
-                            Knot
-                        </button>
-                    </div>
-                    <p>
-                        The page opens on three thin rings at 8 KiB. In 12 moved and tilted
-                        positions the solver kept every point inside the rings there. The 8-bit grid
-                        kept 56% to all of them, and the page shows a position near the middle. The
-                        solver has the lower error near the surface in all 66 saved cases. The grid
-                        has the lower whole-volume error in 25, including every object at 8 KiB. On
-                        the gear at 8 and 12 KiB it also keeps more thin-part points. The solver
-                        leaves loose pieces around the gear or the cube in 9 of their 22 cases.
-                    </p>
-                    <button id="upload">
-                        <svg viewBox="0 0 20 20">
-                            <path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5" />
-                        </svg>
-                        Choose or drop an OBJ or STL
-                    </button>
-                    <input id="file" type="file" accept=".obj,.stl" hidden />
-                    <p>
-                        Your mesh stays on this device. Nothing is uploaded. Fitting takes about 10
-                        seconds for a mesh with 1,000 triangles and about 30 seconds for one with
-                        20,000.
-                    </p>
-                    <p id="error" role="alert" hidden></p>
-                </section>
+                    <div id="ticks" aria-hidden="true"></div>
+                </div>
+            </section>
+            <aside>
+                <p>
+                    The C++ solver chooses where to spend its bytes. The 8-bit grid spreads them
+                    evenly.
+                </p>
+                <strong data-value="thinParts" data-thin-only aria-live="polite"></strong>
+                <strong data-source="import" hidden>
+                    <span data-value="name"></span> was fitted in this browser.
+                </strong>
+                <p class="limits">
+                    Lower error is better. <a href="#how">The grid wins on some measures.</a>
+                </p>
             </aside>
+            <p id="error" role="alert" hidden></p>
+            <section id="objects" aria-label="Choose an object">
+                <p>These six shapes are precomputed.</p>
+                <div role="group" aria-label="Built-in shapes">
+                    <button data-object="orbits" aria-pressed="true" title="Orbital rings">
+                        Orbits
+                    </button>
+                    <button data-object="ring" aria-pressed="false" title="Thin ring">Ring</button>
+                    <button data-object="spring" aria-pressed="false" title="Coil spring">
+                        Spring
+                    </button>
+                    <button data-object="gear" aria-pressed="false" title="Spur gear">Gear</button>
+                    <button data-object="cube" aria-pressed="false" title="Drilled cube">
+                        Cube
+                    </button>
+                    <button data-object="knot" aria-pressed="false" title="Trefoil knot">
+                        Knot
+                    </button>
+                </div>
+                <button id="upload">
+                    <span>Drop an OBJ or STL here or <u>choose a file</u></span>
+                    <small
+                        >In your browser, fitting takes about 10 seconds for 1,000 triangles or 30
+                        seconds for 20,000.</small
+                    >
+                </button>
+                <input id="file" type="file" accept=".obj,.stl" hidden />
+            </section>
         </main>
         <footer>
-            <details>
+            <details id="how">
                 <summary>How it works</summary>
+                <p>
+                    Drag the object to rotate it or focus it and use the arrow keys. Shift takes
+                    larger steps. Home resets the rotation. In Compare, drag the divider or use
+                    Left, Right, Home or End on it.
+                </p>
+                <h2>What the numbers mean</h2>
+                <p data-value="headline">—</p>
+                <p>
+                    Near the surface the solver’s mean error is
+                    <span data-value="adaptive.near">—</span> units and the grid’s is
+                    <span data-value="grid.near">—</span> units.
+                </p>
+                <p data-value="errors">—</p>
+                <p>
+                    Both get the same limit and the same least-squares fit. Lower error is better.
+                    <span data-thin-only
+                        >Points kept and separate pieces also depend on how the grid is read. Here
+                        it is read with trilinear interpolation, which is the usual way.</span
+                    >
+                </p>
+                <p>
+                    The page opens on three thin rings at 8 KiB. In 12 moved and tilted positions
+                    the solver kept every point inside the rings there. The 8-bit grid kept 56% to
+                    all of them, and the page shows a position near the middle. The solver has the
+                    lower error near the surface in all 66 saved cases. The grid has the lower
+                    whole-volume error in 25, including every object at 8 KiB. On the gear at 8 and
+                    12 KiB it also keeps more thin-part points. The solver leaves loose pieces
+                    around the gear or the cube in 9 of their 22 cases.
+                </p>
+                <p>
+                    These six objects were used to develop the solver. They are not an independent
+                    test.
+                </p>
+                <h2>How the shape is stored</h2>
                 <p>
                     A signed distance field stores the distance to a surface at each point. Negative
                     values are inside. Both methods here store samples at the corners of small cells
@@ -323,18 +275,20 @@
                 </p>
                 <p>
                     Bytes count the packed buffer of each method, without solver memory or GPU
-                    copies. Thin-part points are known points inside the thin parts of the original
-                    shape, mostly on centre lines. The page counts those that are still inside the
-                    stored shape. The count does not check thickness, breaks between points or extra
-                    pieces. Errors are mean absolute differences from the original at 4,096 points
-                    each, across the box and within 0.02 of the surface. None of these points are
-                    used for fitting.
+                    copies. The GPU index alone takes 0.5 to 1.4 MB. It is built from the packed
+                    bytes when the field is loaded. Thin-part points are known points inside the
+                    thin parts of the original shape, mostly on centre lines. The page counts those
+                    that are still inside the stored shape. The count does not check thickness,
+                    breaks between points or extra pieces. Errors are mean absolute differences from
+                    the original at 4,096 points each, across the box and within 0.02 of the
+                    surface. None of these points are used for fitting.
                 </p>
                 <p>
                     The box is the cube that both methods store. It is two units wide, and the shape
                     lies inside it. The error near the surface is also shown as a percentage of that
                     width, so an error of 0.01 units is 0.5%.
                 </p>
+                <h2>Other ways to read the grid</h2>
                 <p>
                     The grid is read with trilinear interpolation, which blends the eight samples
                     around a point. Catmull-Rom interpolation blends 64 and is smoother. In a
@@ -345,11 +299,14 @@
                     number of pieces or holes, or an open edge.
                 </p>
                 <p>
-                    A grid whose samples are fitted again for Catmull-Rom has the lowest error near
-                    the surface of the 8-bit grids in that study. Its mean was 0.16% of the box
-                    width, against 0.27% for the trilinear grid and 0.08% for the bricks. The bricks
-                    were lower in all 120 cases, by 66% at the median.
+                    The smoother reading in the results, when available, is the near-surface error
+                    in field units for the grid fitted again for Catmull-Rom interpolation. A grid
+                    whose samples are fitted again for Catmull-Rom has the lowest error near the
+                    surface of the 8-bit grids in that study. Its mean was 0.16% of the box width,
+                    against 0.27% for the trilinear grid and 0.08% for the bricks. The bricks were
+                    lower in all 120 cases, by 66% at the median.
                 </p>
+                <h2>What the comparison can miss</h2>
                 <p data-source="built-in">
                     The original here is made of
                     <span data-value="original.pieces">—</span>
@@ -381,10 +338,17 @@
                     for each of 512 equal regions of the cube. A region can hold many small bricks,
                     and a brick that covers several regions is shared out between them.
                 </p>
+                <h2>Using your own mesh</h2>
+                <p>
+                    Your mesh stays on this device. Nothing is uploaded. Fitting takes about 10
+                    seconds for a mesh with 1,000 triangles and about 30 seconds for one with
+                    20,000.
+                </p>
                 <p>
                     For your own mesh, use a closed one with consistent face directions, up to 4 MiB
-                    and 20,000 triangles. Its thin parts are not known, so only bytes and errors are
-                    shown. Self-intersections can give wrong signs.
+                    and 20,000 triangles. Use OBJ triangles or convex quads with at most 60,000
+                    vertices, or a single ASCII or binary STL solid. Its thin parts are not known,
+                    so only bytes and errors are shown. Self-intersections can give wrong signs.
                 </p>
                 <p>
                     <a
@@ -401,7 +365,7 @@
                     >
                 </p>
             </details>
-            <a href="explorer/">Explore saved fields and missed rays ↗</a>
+            <a href="explorer/">Field explorer</a>
         </footer>
     </body>
 </html>
