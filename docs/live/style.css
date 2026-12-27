@@ -3,7 +3,6 @@
     --muted: #53555a;
     --yellow: #ffda40;
     --page: min(92%, 1560px);
-    --graphite: grayscale(1) brightness(1.26) contrast(.74) sepia(.14) hue-rotate(175deg);
     font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
@@ -86,7 +85,6 @@ canvas, #split {
 header, #views { position: relative; z-index: 1 }
 canvas { touch-action: none; cursor: grab }
 canvas:active { cursor: grabbing }
-html:not([data-view=cost]) canvas { filter: var(--graphite) }
 #split { pointer-events: none }
 #divider {
     position: absolute;
@@ -328,7 +326,6 @@ aside strong { font-weight: 605 }
     width: 49px;
     height: 49px;
     background: url("shapes.webp") var(--image, 0%) center / 600% 100% no-repeat;
-    filter: var(--graphite);
 }
 [data-object=ring] { --image: 20% }
 [data-object=spring] { --image: 40% }

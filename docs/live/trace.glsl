@@ -33,7 +33,7 @@ float shadow(vec3 p, vec3 light) {
 }
 
 vec3 normalAt(vec3 p) {
-    vec2 e = vec2(.034,0.);
+    vec2 e = vec2(.026,0.);
     vec3 n = vec3(field(p + e.xyy) - field(p - e.xyy),
                   field(p + e.yxy) - field(p - e.yxy),
                   field(p + e.yyx) - field(p - e.yyx));
@@ -68,18 +68,15 @@ void main() {
     }
     vec3 p = origin + t*ray;
     vec3 n = normalAt(p);
-    vec3 light = camera * normalize(vec3(-.53,.84,.54));
-    float key = max(dot(n,light),0.);
-    float visibility = shadow(p+n*.025,light);
+    // A soft light from the upper left. It wraps around the object, so faces that point
+    // in different directions have different tones. No highlights.
+    vec3 light = camera * normalize(vec3(-.5,.72,.48));
+    float facing = pow(.5 + .5*dot(n,light), 1.8);
+    float open = mix(.7, 1., shadow(p+n*.025,light));
     float ao = clamp(field(p + n*.114)/.114,.15,1.);
-    float sky = .5 + .5*dot(n,camera[1]);
-    float rim = pow(1. - max(0.,dot(n,-ray)), 3.);
-    float gloss = pow(max(0.,dot(n,normalize(light-ray))),22.);
-    vec3 color = vec3(.052,.109,.32) + vec3(.085,.185,.45)*sky;
-    color += vec3(.075,.165,.34) * key * visibility;
-    color += vec3(.34,.37,.32) * gloss * visibility;
-    color += vec3(.11,.175,.27) * rim * (.4 + .6*sky);
-    color += vec3(.085,.095,.13) * pow(1.-sky,4.);
+    float edge = pow(1. - max(0.,dot(n,-ray)), 3.);
+    float tone = (.11 + .68*facing*open) * (.62 + .38*ao) * (1. - .2*edge);
+    vec3 color = tone * vec3(.97,.99,1.025);
     if (mode == 1) {
         vec3 uv;
         float width;
@@ -87,12 +84,10 @@ void main() {
         // Scale the grid pen by the projection of each plane onto the surface.
         vec3 tangent = sqrt(max(1. - n*n,vec3(.024)));
         vec3 border = min(uv,1.-uv) * width / tangent;
-        float edge = min(border.x,min(border.y,border.z));
-        float line = smoothstep(.08*pitch,1.04*pitch,edge);
-        color = costColor(bytes) * (.73 + .12*sky + .28*key*visibility);
+        float nearest = min(border.x,min(border.y,border.z));
+        float line = smoothstep(.08*pitch,1.04*pitch,nearest);
+        color = costColor(bytes) * (.5 + .85*tone);
         color = mix(vec3(.03,.085,.16),color,.1+.9*line);
-        color += .1*gloss*visibility;
     }
-    color *= (.68 + .32*ao) * (.83 + .17*visibility);
     pixel = vec4(color,1.);
 }
