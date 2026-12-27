@@ -1,5 +1,10 @@
 # Sparse depth-eight precision fits
 
+> **Follow-up.** The [fair comparison](fair-fit.md) fitted both sides on twelve
+> fresh shapes. The shared-band advantage reversed, and the sparse fit broke
+> surface topology in 21 of 96 mesh checks. Part of its near-surface advantage
+> comes from queries outside NanoVDB’s narrow band.
+
 At 384–1,024 KiB the sparse fit met the [predeclared targets](sparse-precision-plan.md)
 on four analytic shapes. It had lower mean absolute error (MAE) than NanoVDB in
 30/32 near-surface pairs and 17/32 shared-band pairs. Even the worst band MAE ratio
