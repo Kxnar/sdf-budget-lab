@@ -39,8 +39,28 @@ std::string fnv1a(const std::vector<unsigned char>& data) {
     return out.str();
 }
 
-// Compare with payloads recorded from the frozen method at commit 893d432.
-bool check(const std::string& path, int first, int last) {
+BrickOptions settings(bool ordered) {
+    BrickOptions options;
+    options.ordered_ties = ordered;
+    return options;
+}
+
+// Payloads with ordered ties, in the form that check() reads.
+void record(int first, int last) {
+    std::cout << "shape,cap,bytes,loss,fnv1a\n" << std::hexfloat;
+    for (int i = first; i < last; ++i) {
+        const auto s = solid(i);
+        BrickSolver solver(s.distance, fitting_points(s, i), settings(true));
+        for (std::size_t kib : {4, 8, 16, 32, 64, 128}) {
+            const auto found = solver.solve(1024 * kib);
+            std::cout << s.name << ',' << 1024 * kib << ',' << found.field.payload_bytes() << ','
+                      << found.loss << ',' << fnv1a(found.field.payload()) << '\n';
+        }
+    }
+}
+
+// Compare with recorded payloads: version one at commit 893d432, or ordered ties.
+bool check(const std::string& path, bool ordered, int first, int last) {
     std::ifstream file(path);
     std::string line;
     if (!std::getline(file, line)) {
@@ -58,7 +78,7 @@ bool check(const std::string& path, int first, int last) {
     bool good = true;
     for (int i = first; i < last; ++i) {
         const auto s = solid(i);
-        BrickSolver solver(s.distance, fitting_points(s, i));
+        BrickSolver solver(s.distance, fitting_points(s, i), settings(ordered));
         std::size_t same = 0;
         const auto& expected = rows.at(s.name);
         for (const auto& [cap, bytes, loss, hash] : expected) {
@@ -142,16 +162,20 @@ int main(int argc, char** argv) {
         if (first < 0 || last > shape_count || first >= last) {
             throw std::invalid_argument("Invalid shape range");
         }
-        if (mode == "check" && argc > 2) {
-            return check(argv[2], first, last) ? 0 : 1;
+        if ((mode == "check" || mode == "check-ordered") && argc > 2) {
+            return check(argv[2], mode == "check-ordered", first, last) ? 0 : 1;
+        }
+        if (mode == "record" && argc > 2 && std::string(argv[2]) == "ordered") {
+            record(first, last);
+            return 0;
         }
         if (mode == "build" && argc > 2) {
             time_build(platform, std::string(argv[2]) == "before", first, last);
             return 0;
         }
         throw std::invalid_argument(
-            "Usage: sdf_brick_speed check payloads.csv [FIRST LAST] | build before|after "
-            "[FIRST LAST]");
+            "Usage: sdf_brick_speed check|check-ordered payloads.csv [FIRST LAST] | "
+            "record ordered [FIRST LAST] | build before|after [FIRST LAST]");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

@@ -106,9 +106,11 @@ sdf_benchmark(sdf_distortion_bench distortion_benchmark.cpp)
 sdf_benchmark(sdf_refinement_bench refinement_benchmark.cpp)
 sdf_benchmark(sdf_fidelity_bench fidelity_benchmark.cpp)
 sdf_benchmark(sdf_brick_bench brick_benchmark.cpp)
+sdf_benchmark(sdf_brick_continuity brick_continuity.cpp)
 sdf_benchmark(sdf_brick_speed brick_speed.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(sdf_brick_bench PRIVATE Threads::Threads)
+target_link_libraries(sdf_brick_continuity PRIVATE Threads::Threads)
 
 add_library(sdf_generalization_driver STATIC
   src/apps/generalization_driver.cpp

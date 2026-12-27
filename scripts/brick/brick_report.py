@@ -50,11 +50,11 @@ def load(folder):
     return cells, controls, shapes, read(folder / "timing.csv")
 
 
-def record(cells, pairs, rival, measure):
-    """Wins, ties and losses of the bricks, and the paired ratios."""
+def record(cells, pairs, rival, measure, method="brick"):
+    """Wins, ties and losses of the method, and the paired ratios."""
     score, ratios = [0, 0, 0], []
     for shape, cap in pairs:
-        ours, theirs = (cells[shape, cap, m][measure] for m in ("brick", rival))
+        ours, theirs = (cells[shape, cap, m][measure] for m in (method, rival))
         score[1 if ours == theirs else 0 if ours < theirs else 2] += 1
         ratios.append(ours / theirs if theirs else float("nan"))
     return "/".join(map(str, score)), ratios
