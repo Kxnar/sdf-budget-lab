@@ -298,11 +298,11 @@ lane-wise shifts. Serial q8 still took 8.01% and 8.63% longer. These temporary
 controls describe the implementation decision. Only the final implementation
 and the incoming merge are preserved in Git.
 
-The final branch retains the original packing and single-query implementations.
+The batch change at `4c097c8` retained the original packing and single-query implementations.
 Both `field.cpp.o` and `precision.cpp.o` matched the GCC baseline byte for byte.
 Batch dispatch lives in a separate translation unit and checks CPU support before
 using AVX2/FMA. Packed batches use the serial path for custom domains, incomplete
-groups and exceptionally deep trees. No new single-query speedup is claimed.
+groups and exceptionally deep trees. The serial change below was measured separately.
 
 ### Initial GCC 16.2.1 batch comparison
 
@@ -373,4 +373,93 @@ for run in 1 2; do
   flock "$LOCK" python scripts/cpu/compare_queries.py "runs/generic-$run" runs/inputs \
     build-main-generic/query build-native/query --study fields
 done
+```
+
+## Serial packed queries after the batch work
+
+On a Ryzen 7 5700U, `b3a71d4` reduced the time to query one point at a time
+against `92e9258`. The table shows median paired reductions across four shapes
+and four caps. **These numbers are provisional** because other jobs shared the
+laptop. They measure a separate change from the earlier q8 and batch results.
+
+| Linux Release build | Pairs per cell | q8 | f32 | One-minute load |
+|---|---:|---:|---:|---:|
+| GCC 16.2.1 generic | 16 | 14.79% | 15.05% | 2.23–2.25 |
+| GCC 16.2.1 generic | 24 | 14.91% | 15.15% | 2.18–2.20 |
+| Ubuntu GCC 15.2.0 x86-64-v3 | 16 | 14.91% | 16.08% | 2.23 |
+| Ubuntu GCC 15.2.0 x86-64-v3 | 24 | 15.15% | 16.24% | 2.20 |
+| Clang 23.1.5 | 16 | 12.06% | 10.96% | 2.22–2.23 |
+| Clang 23.1.5 | 24 | 11.33% | 11.44% | 2.20–2.22 |
+
+[Paired timings, load and hashes](cpu-v1/serial_pairs.csv) cover 3,840 pairs.
+The candidate was faster in 3,834. Separating baseline-first and candidate-first
+rounds, all 384 medians favored the candidate, including every cap for both
+encodings on each compiler in both runs. The smallest reduction was 6.80%.
+All 32 packed prediction streams matched the saved GCC hashes on every build.
+Each pair shares the same 32,768 queries and each worker writes the same output
+layout. The score is the median of the within-cell medians of
+`100 * (1 - candidate_ns / baseline_ns)`. The grid control is outside this table.
+
+### Where the time went
+
+On generic GCC, grouping the same points by leaf depth reduced branch misses
+from about 0.39 per q8 query and 0.44 per f32 query to less than 0.001 each.
+Grouping was diagnostic only. Fixed four-level traversal did extra work on shallow
+leaves. Caching domain checks and unrolling alone gave inconsistent results.
+Passing a point by reference also failed to help consistently on Clang.
+
+The public `query(Vec3)` now forwards three coordinates to a private function.
+This lets the x86-64 caller pass them in registers instead of copying the
+24-byte point through the stack. For a field on the default cube, packing checks
+whether the root and all eight children split. A spare bit in the aligned byte
+count records that fact. The AVX2 path can then compute two octants without
+testing for leaves between them. It still checks the point against the domain.
+Other trees use the general traversal. The object size, serialized payload and
+interpolation order stay the same. Rebuild callers with the updated header.
+
+In a separate generic GCC counter run with the original query order (load 2.18),
+median retired instructions per query fell from 173 to 144 for q8 and 146 to
+116 for f32. Branch misses remained near 0.38 and 0.44 respectively. The timings
+cover warm depth-four trees fitted on the analytic shapes. They do not establish
+a gain for custom domains, shallow trees, construction or the batch API.
+
+### Repeat the serial comparison
+
+In a checkout containing the change, set `BOOST` and `LOCK` as above. Run the
+following in Bash once per compiler, using a fresh directory for each pair of
+builds. The v3 run used Ubuntu 26.04's amd64v3 GCC package and sysroot. Use its
+compiler and headers together. Set `V3_CXX` to that compiler or a wrapper which
+passes its sysroot. Use the generic GCC build first to prepare one
+set of inputs for all three comparisons.
+
+```bash
+mkdir -p build-serial/base-src
+git archive 92e9258 CMakeLists.txt src include | tar -x -C build-serial/base-src
+build_pair() {
+  local name="$1" compiler="$2" side src dir
+  for side in base candidate; do
+    src=.
+    if [[ "$side" == base ]]; then src=build-serial/base-src; fi
+    dir="build-serial/$name-$side"
+    cmake -G Ninja -S "$src" -B "$dir" -DCMAKE_CXX_COMPILER="$compiler" \
+      -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSDF_WITH_CGAL=OFF \
+      -DSDF_BOOST_HEADERS="$BOOST"
+    cmake --build "$dir" -j2 --target sdf_compact sdf_cpu_bench
+    "$compiler" -std=c++17 -O3 -DNDEBUG -ffp-contract=off -I"$src/include" \
+      src/apps/query_benchmark.cpp "$dir"/libsdf_{compact,core}.a -o "$dir/query"
+  done
+}
+build_pair generic g++
+build_pair v3 "$V3_CXX"
+build_pair clang clang++
+flock "$LOCK" python scripts/cpu/cpu_bench.py matrix runs/inputs \
+  --exe build-serial/generic-base/sdf_cpu_bench --rounds 4
+serial_run() {
+  local name="$1" rounds="$2"
+  flock "$LOCK" taskset -c 2 python scripts/cpu/compare_queries.py \
+    "runs/$name-$rounds" runs/inputs "build-serial/$name-base/query" \
+    "build-serial/$name-candidate/query" --study fields --serial-only --rounds "$rounds"
+}
+for name in generic v3 clang; do serial_run "$name" 16; done
+for name in clang v3 generic; do serial_run "$name" 24; done
 ```
