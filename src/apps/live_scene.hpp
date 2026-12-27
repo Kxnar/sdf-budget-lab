@@ -1,6 +1,7 @@
 #pragma once
 #include "live_codec.hpp"
 #include "live_geometry.hpp"
+#include "sdf/precision.hpp"
 #include <cstring>
 
 namespace live {
@@ -14,6 +15,12 @@ class ByteGrid {
     std::size_t n;
     std::vector<unsigned char> bytes;
 
+    static std::vector<double> at_vertices(const Distance& source, std::size_t cap) {
+        const UniformGrid samples(source, 4 * (cap - 8) + sizeof(UniformGrid));
+        const auto n = samples.resolution();
+        return {samples.data(), samples.data() + n * n * n};
+    }
+
   public:
     static std::size_t side(std::size_t cap) {
         std::size_t n = 2;
@@ -23,22 +30,23 @@ class ByteGrid {
         return n;
     }
 
-    ByteGrid(const Distance& source, std::size_t cap) {
-        const UniformGrid samples(source, 4 * (cap - 8) + sizeof(UniformGrid));
-        n = samples.resolution();
-        const auto* v = samples.data();
-        const auto count = n * n * n;
-        const auto range = std::minmax_element(v, v + count);
+    // Any samples on the grid, x fastest.
+    ByteGrid(const std::vector<double>& samples, std::size_t side)
+        : n(side), bytes(8 + side * side * side) {
+        const auto range = std::minmax_element(samples.begin(), samples.end());
         const float lo = *range.first;
-        const float scale = static_cast<float>((double(*range.second) - lo) / 255.);
-        bytes.resize(8 + count);
+        const float scale = static_cast<float>((*range.second - lo) / 255.);
         std::memcpy(bytes.data(), &lo, 4);
         std::memcpy(bytes.data() + 4, &scale, 4);
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i = 0; i < samples.size(); ++i) {
             bytes[i + 8] =
-                scale > 0 ? std::clamp(std::round((double(v[i]) - lo) / scale), 0., 255.) : 0;
+                scale > 0 ? std::clamp(std::round((samples[i] - lo) / scale), 0., 255.) : 0;
         }
     }
+
+    // The source's own values at the largest grid that fits.
+    ByteGrid(const Distance& source, std::size_t cap)
+        : ByteGrid(at_vertices(source, cap), side(cap)) {}
 
     double query(Vec3 p) const {
         std::array<std::size_t, 3> base;
@@ -89,9 +97,10 @@ struct Scene {
         progress(0);
         measurement_points();
         progress(.1);
-        // The settings of src/apps/guarded_benchmark.cpp: 32,768 points, half of them
+        // The settings of the brick study: 131,072 points, half of them
         // near the surface with noise 0.02. Only the seed depends on the object.
-        const auto training = training_points(reference, shape.surface, 32768, 912711 + id, .02);
+        const auto training =
+            training_points(reference, shape.surface, Codec::training_count, 912711 + id, .02);
         progress(.2);
         field = std::make_unique<Codec>(reference, training, max_budget,
                                         [&](double done) { progress(.2 + .8 * done); });

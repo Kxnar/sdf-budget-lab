@@ -1,5 +1,5 @@
 #pragma once
-#include "sdf/precision.hpp"
+#include "sdf/brick.hpp"
 
 // The solver's stored field, from fitting to queries. Everything that depends on
 // how a leaf is encoded is in this file and in docs/live/codec.js and codec.glsl.
@@ -9,41 +9,38 @@ using namespace sdf;
 using Progress = std::function<void(double)>;
 
 class Codec {
-    PrecisionTree tree;
-    PrecisionDP solver;
-    std::unique_ptr<PackedField> field;
+    Distance source;
+    BrickTree tree;
+    std::unique_ptr<BrickField> field;
     unsigned leaves{};
 
-    // Full to depth five, then up to 4,096 parents per level to depth eight.
-    static PrecisionTree fit(const Distance& source, const Samples& training,
-                             const Progress& progress) {
-        constexpr double calls = 8. * (37449 + 8 * 3 * 4096);
+    static BrickTree fit(const Distance& source, const Samples& training,
+                         const Progress& progress) {
+        // About 27 million calls for the default candidates.
+        constexpr double calls = 27e6;
         unsigned done = 0;
         const Distance counted = [&](Vec3 p) {
-            if (++done % 65536 == 0) {
-                progress(.8 * done / calls);
+            if (++done % 262144 == 0) {
+                progress(std::min(1., done / calls));
             }
             return source(p);
         };
-        return PrecisionTree::sparse(counted, training, 8, 4096, LeafFit::gauss);
+        return BrickTree(counted, training);
     }
 
   public:
+    static constexpr unsigned training_count = 131072;
+
     // The slow part, once per object.
-    Codec(const Distance& source, const Samples& training, std::size_t max_bytes,
-          const Progress& progress)
-        : tree(fit(source, training, progress)),
-          // Budgets here mean stored bytes. The library also counts its C++ wrapper,
-          // whose size differs between native and wasm32 builds.
-          solver(tree, max_bytes + sizeof(PackedField), Encoding::q8) {}
+    Codec(const Distance& f, const Samples& training, std::size_t, const Progress& progress)
+        : source(f), tree(fit(f, training, progress)) {}
 
-    Codec(const Codec&) = delete; // The solver refers to the tree.
-
-    // The fast part, once per budget.
+    // Once per budget.
     void allocate(std::size_t bytes) {
-        const auto allocation = solver.allocate(bytes + sizeof(PackedField));
-        field = std::make_unique<PackedField>(tree, allocation);
-        leaves = allocation.leaves[2];
+        const auto plan = brick_allocate(tree, bytes);
+        // Read the payload back, so queries use only the stored bytes.
+        field = std::make_unique<BrickField>(BrickField(source, tree, plan).payload(), tree.domain);
+        leaves = field->leaves().size();
     }
 
     double query(Vec3 p) const {
@@ -51,7 +48,7 @@ class Codec {
     }
 
     const unsigned char* data() const {
-        return field->data();
+        return field->payload().data();
     }
 
     std::size_t size() const {

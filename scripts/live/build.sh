@@ -7,7 +7,7 @@ jobs=4
 mkdir -p "$out/site/explorer" "$out/objects"
 cp -R docs/live/. "$out/site/"
 cp -R docs/demo/. "$out/site/explorer/"
-core=(src/core/{allocation,field,oracle,precision,sparse_precision,surface}.cpp)
+core=(src/core/{allocation,brick,field,oracle,precision,sparse_precision,surface}.cpp)
 flags="-std=c++17 -O3 -ffp-contract=off -Iinclude -DSDF_USE_AVX2_DISPATCH=0 -DSDF_USE_SSE2=0"
 export EMCC_CORES=$jobs BINARYEN_CORES=$jobs
 
