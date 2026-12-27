@@ -292,8 +292,11 @@ def follow_up_lines(cells, controls, extra, payloads, timing):
             record(cells, pairs, method, m, OURS)[0]
             for m in ("volume_mean", "loose", "mesh_failed")
         ]
+        closest = max(ratios)
+        shape, cap = pairs[ratios.index(closest)]
         out.append(
-            f"| {label} | {near} | {median(ratios) - 1:+.0%} | {max(ratios) - 1:+.1%} |"
+            f"| {label} | {near} | {median(ratios) - 1:+.0%} |"
+            f" {closest - 1:+.1%}, {shape} at {cap} KiB |"
             f" {' | '.join(rest)} |"
         )
     out.append(

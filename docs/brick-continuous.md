@@ -3,7 +3,7 @@
 **Near the surface, the bricks had a lower error than every 8-bit grid tested here, in all 120
 cases.** These are twenty new shapes at six byte limits. The strongest grid was fitted to the same
 points as the bricks and read with cubic interpolation. Against it the error fell by a median of
-66%, and by only 3.5% in the closest case.
+66%, and by only 3.5% in the closest case, the colander at 4 KiB.
 
 Loose pieces and bad meshes say less, because they depend on how the grid is read. The bricks left
 23 loose pieces and 17 bad meshes. The four fitted grids left 47 to 235 and 12 to 34. The two cubic
@@ -340,11 +340,11 @@ The continuous bricks against each grid, case by case:
 
 | Grid | Lower near error | Median | Closest | Lower volume error | Fewer loose pieces | Fewer bad meshes |
 | :-- | --: | --: | --: | --: | --: | --: |
-| Trilinear, fitted (the plan's opponent) | 120/0/0 | -77% | -50.6% | 75/0/45 | 26/92/2 | 28/81/11 |
-| Trilinear, refitted to the bricks' points | 120/0/0 | -71% | -26.9% | 95/0/25 | 22/94/4 | 26/82/12 |
-| Cubic, same samples as the fitted grid | 120/0/0 | -88% | -65.6% | 120/0/0 | 4/112/4 | 8/99/13 |
-| Cubic, refitted to the bricks' points | 120/0/0 | -66% | -3.5% | 110/0/10 | 7/109/4 | 10/98/12 |
-| Best of the four in each case | 120/0/0 | -66% | -3.5% | 75/0/45 | 4/112/4 | 7/100/13 |
+| Trilinear, fitted (the plan's opponent) | 120/0/0 | -77% | -50.6%, colander at 4 KiB | 75/0/45 | 26/92/2 | 28/81/11 |
+| Trilinear, refitted to the bricks' points | 120/0/0 | -71% | -26.9%, cross at 4 KiB | 95/0/25 | 22/94/4 | 26/82/12 |
+| Cubic, same samples as the fitted grid | 120/0/0 | -88% | -65.6%, flute at 4 KiB | 120/0/0 | 4/112/4 | 8/99/13 |
+| Cubic, refitted to the bricks' points | 120/0/0 | -66% | -3.5%, colander at 4 KiB | 110/0/10 | 7/109/4 | 10/98/12 |
+| Best of the four in each case | 120/0/0 | -66% | -3.5%, colander at 4 KiB | 75/0/45 | 4/112/4 | 7/100/13 |
 
 Entries like these are wins/ties/losses. The median and the closest case are changes in near error.
 
@@ -373,9 +373,10 @@ Query time, one point at a time, median over shapes and range:
 <!-- end results -->
 
 **Accuracy.** The refitted cubic grid had the lowest near error of the four grids in 102 of 120
-cases. Taking the best grid in each case changes nothing: the bricks still win all 120. Their lead
-grows with the limit, from a median of 28% at 4 KiB to 84% at 128 KiB. For errors in the volume the
-plan's grid stays the strongest.
+cases. The closest case is the colander at 4 KiB, with 0.005492 for the bricks and 0.005693 for that
+grid, 3.5% lower. Taking the best grid in each case changes nothing: the bricks still win all 120.
+Their lead grows with the limit, from a median of 28% at 4 KiB to 84% at 128 KiB. For errors in the
+volume the plan's grid stays the strongest.
 
 **Meshes.** Reading the plan's own samples with a cubic takes its loose pieces from 235 to 47 and
 its bad meshes from 34 to 12, with a higher near error and 4,656 false rays. So these counts do not
@@ -385,10 +386,11 @@ rank the methods on their own. All loose pieces of the cubic grids are at 4 to 1
 surface the bricks take 4.5 to 6.6 times as long as the cubic grid, or 3.2 to 4.5 times with the
 [index](brick-speed.md#queries). Each query ran alone. The cubic grid has no batch path here.
 
-**Settings.** The refit is pulled towards its start with a weight of 0.01 and stops after 60 steps.
-On twelve older shapes at 4, 16 and 64 KiB, other weights, more steps and another start moved the
-mean near error by 1% or less. The reviewer's separate program gave the same counts in all 240 cubic
-cases, and errors within 0.1%.
+**Settings.** The refit starts from the decoded plain grid. It adds 0.01 times the summed squared
+change of the samples to the squared error, and stops after at most 60 steps. On twelve older shapes
+at 4, 16 and 64 KiB, other weights, more steps and another start moved the mean near error by 1% or
+less. The reviewer's separate program gave the same counts in all 240 cubic cases, and errors within
+0.1%.
 
 [Follow-up cells](brick-continuous/follow-up/cells.csv) ·
 [Which payloads are the same](brick-continuous/follow-up/same-payload.csv) ·
