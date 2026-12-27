@@ -8,7 +8,7 @@ const builtIn = [
         id: 2,
         name: "Orbital rings",
         thin: "the rings",
-        camera: [0.56, 0.65, 1.99, 0],
+        camera: [1.084, 0.65, 1.99, 0],
     },
     { key: "spring", id: 4, name: "Coil spring", thin: "the coil", camera: [0.3, 0.34, 2.13, 0] },
     { key: "gear", id: 1, name: "Spur gear", thin: "the teeth", camera: [0.42, 0.48, 2.03, 0] },

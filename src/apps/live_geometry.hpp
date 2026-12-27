@@ -285,9 +285,6 @@ inline Distance formula(unsigned id) {
     if (id == 1) {
         return gear;
     }
-    if (id == 2) {
-        return orbits;
-    }
     if (id == 3) {
         return lattice;
     }
@@ -313,6 +310,7 @@ inline Distance formula(unsigned id) {
     return Geometry(std::move(edges), id == 0 ? .156 : .088);
 }
 
+constexpr unsigned orbits_id = 2;
 constexpr unsigned ring_id = 5;
 constexpr unsigned mesh_id = 6;
 constexpr double tau = 6.283185307179586;
@@ -363,7 +361,34 @@ inline std::vector<Vec3> centre_points(unsigned id) {
     return result;
 }
 
+// The same shape after a rigid motion. `back` undoes `there`.
+template <class There, class Back> Shape moved(const Shape& shape, There there, Back back) {
+    const Distance distance = [source = shape.distance, back](Vec3 p) { return source(back(p)); };
+    Shape result{distance, CrossingSampler(distance), shape.centres};
+    for (auto& p : result.centres) {
+        p = there(p);
+        // Rounding errors must not decide which side of a split at zero a point is on.
+        for (int k = 0; k < 3; ++k) {
+            p[k] = std::round(p[k] * 1e9) * 1e-9;
+        }
+    }
+    return result;
+}
+
+inline Shape upright_orbits() {
+    return {orbits, CrossingSampler(orbits), centre_points(orbits_id)};
+}
+
 inline Shape shape(unsigned id) {
+    if (id == orbits_id) {
+        // Turned by 30 degrees about y. How many points an 8 KiB grid keeps depends on
+        // the position, and this one is typical of those in tests/live_positions.csv.
+        constexpr double c = .8660254037844386, s = .5;
+        return moved(
+            upright_orbits(),
+            [=](Vec3 p) -> Vec3 { return {c * p.x + s * p.z, p.y, c * p.z - s * p.x}; },
+            [=](Vec3 p) -> Vec3 { return {c * p.x - s * p.z, p.y, c * p.z + s * p.x}; });
+    }
     if (id == ring_id) {
         const std::shared_ptr<Oracle> ring = analytic_oracle("torus", .04);
         return {[ring](Vec3 p) { return ring->distance(p); },

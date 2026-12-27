@@ -73,21 +73,29 @@ grid cell that the ray walk uses.
 | Thin-part points still inside | 256 to 768 known points inside the thin parts. Counts those with a value below zero. |
 | Error near the surface | Mean absolute error at 4,096 points within 0.02 of the surface |
 | Error over the whole volume | Mean absolute error at 4,096 uniform points in the cube [−1, 1]³ |
+| Separate pieces | Solid pieces on a lattice of 129 points per side, for the six objects only. Two inside points are joined if they are next to each other along an edge or diagonal of the lattice's tetrahedra. Hollows do not count, and a gap or fragment smaller than 1/64 of a unit can be missed. |
 
 The points are not used for fitting. The count does not check thickness, breaks between
 points or extra pieces. There is one set of points per object.
 
-In the 66 recorded cases the solver has the lower near-surface error in all, and the grid has
-the lower whole-volume error in 24. The solver keeps more of the thin-part points in 6, the
-grid in 2 (the gear at 8 and 12 KiB), and the rest are equal. The six objects were used while
-the bricks were being developed, so they are not an independent test.
+In the 66 recorded cases the solver has the lower near-surface error in all, and the grid
+has the lower whole-volume error in 24. The solver keeps more of the thin-part points in 6,
+the grid in 2 (the gear at 8 and 12 KiB), and the rest are equal. The solver's number of
+pieces is closer to the original's in 5 cases, on the ring and the orbital rings. The grid's
+is closer in 16, on the gear and the cube, where the solver leaves loose pieces. The six
+objects were used while the bricks were being developed, so they are not an independent
+test.
 
 Results for the grid also depend on where its samples land. The orbital rings were measured
 at 8 KiB in [12 moved and tilted positions](../../tests/live_positions.csv). The solver kept
-all 768 points in each. The grid kept 428 to 768, and all of them in one position. To
-make those rows again, run `build-live/live_fields positions 0 1 2 3 4 5 6 7 8 9 10 11`.
-The pieces column counts separate surfaces on a 129³ lattice. The original has 4. The solver
-has 4 in ten positions and 6 in two, so it can leave small loose pieces.
+all 768 points in each. The grid kept 428 to 768, and all of them in one position. The page
+shows the rings turned by 30° about y, where the grid keeps 640. The median is 606, and 572
+is equally close to it. The original has 4 pieces. The solver has 4 in ten positions
+and 6 in two, so it can leave small loose pieces. To make those rows again, run
+
+```sh
+build-live/live_fields positions 0 1 2 3 4 5 6 7 8 9 10 11
+```
 
 ## Drawing
 
@@ -146,15 +154,26 @@ at all.
 
 `data-value` names: `headline`, `errors`, `name`, `budget`, `adaptive.leaves`, `grid.side`,
 `fit` and `solve` for imports, and `bytes`, `kept`, `near` and `volume` after `adaptive.`,
-`grid.` or `plain.`. Bytes, thin-part points and both errors must stay visible for the solver
-and the grid.
-An element with `data-measure` gets `data-winner` set to `adaptive`, `grid` or `tie`.
+`grid.` or `plain.`.
+
+`original.pieces`, `adaptive.pieces` and `grid.pieces` are only set for the six objects. Put
+them inside `data-source="built-in"`. With `data-measure="pieces"` the method whose count is
+closer to the original's is ahead.
+
+For one large result per method, use `adaptive.lead` and `grid.lead`, with `lead.unit`
+beside the number and `adaptive.leadNote` and `grid.leadNote` below it. They show the
+percentage of thin-part points still inside. When both methods keep every point, or an
+import has none to count, they show the error near the surface and `lead.unit` is empty. The
+page does not use these names yet. Bytes, thin-part points and both errors must stay visible
+for the solver and the grid. An element with `data-measure` set to `kept`, `pieces`, `near`,
+`volume` or `lead` gets `data-winner` set to `adaptive`, `grid` or `tie`.
 
 The `html` element carries the state.
 
 | Attribute | Values |
 |:--|:--|
 | `data-state` | `loading`: fetching a field file of 0.9 MB. The last object stays on screen. `fitting`: an import, about half a minute for 1,000 triangles and longer for more, numbers show a dash. `updating`: a new budget, instant for the six objects and up to a few seconds for an import that has just been fitted. `ready`. `failed`: the first field file did not load. `unsupported`: controls are disabled. |
+| `data-lead` | `kept` or `near`: what the large results show |
 | `data-view` | `compare`, `surface` or `cost` |
 | `data-dropping` | Present while a file is dragged over the page |
 

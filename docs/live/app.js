@@ -3,7 +3,7 @@
 // lists them. Nothing here depends on class names, layout or colours.
 import { createEngine } from "./engine.js";
 import { renderer } from "./render.js";
-import { values, winners } from "./describe.js";
+import { lead, values, winners } from "./describe.js";
 import { objects, imported, opening, budgets } from "./objects.js";
 
 const $ = (id) => document.getElementById(id);
@@ -79,6 +79,7 @@ function wait(state, text) {
 function progress(done, { name }) {
     if (root.dataset.state !== "fitting") {
         for (const el of all("[data-value]:not([data-value=budget])")) el.textContent = "—";
+        for (const el of all('[data-value="lead.unit"]')) el.textContent = "";
         for (const el of all("[data-winner]")) el.dataset.winner = "tie";
     }
     wait("fitting", `Fitting ${name}… ${Math.round(100 * done)}%`);
@@ -92,6 +93,7 @@ function show(result, from) {
     for (const [name, text] of Object.entries(values(result, from))) {
         for (const el of all(`[data-value="${name}"]`)) el.textContent = text;
     }
+    root.dataset.lead = lead(result);
     const ahead = winners(result);
     for (const el of all("[data-measure]")) el.dataset.winner = ahead[el.dataset.measure];
     // An import has no known thin parts and no field file.

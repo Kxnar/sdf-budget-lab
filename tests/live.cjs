@@ -44,7 +44,8 @@ async function shipped() {
 // The files are not in Git, so tests/live_measurements.csv records what a native
 // build must produce: every measurement, and a hash of each payload.
 function checkRecord(files) {
-    const columns = "object,KiB,method,bytes,parts,kept,total,near,volume,sha256";
+    const columns =
+        "object,KiB,method,bytes,parts,kept,total,pieces,original_pieces,near,volume,sha256";
     const fresh = [];
     files.forEach((results, id) => {
         for (const [budget, record] of results) {
@@ -53,7 +54,9 @@ function checkRecord(files) {
                 const hash =
                     data && createHash("sha256").update(new Uint8Array(data)).digest("hex");
                 const cells = [names[id], budget / 1024, method, bytes, leaves ?? side, kept];
-                fresh.push([...cells, record.total, near, volume, hash ?? ""].join(","));
+                const { original, [method]: pieces } = record.pieces;
+                const counts = [record.total, pieces ?? "", original];
+                fresh.push([...cells, ...counts, near, volume, hash ?? ""].join(","));
             }
         }
     });
@@ -79,6 +82,8 @@ function checkRecord(files) {
         const results = study[names.indexOf(row.object)];
         const budget = row.KiB * 1024;
         if (!results.has(budget)) results.set(budget, { budget, total: Number(row.total) });
+        results.get(budget).pieces ??= { original: Number(row.original_pieces) };
+        if (row.pieces) results.get(budget).pieces[row.method] = Number(row.pieces);
         const parts = Number(row.parts);
         results.get(budget)[row.method] = {
             bytes: Number(row.bytes),
@@ -368,6 +373,8 @@ async function checkFields(page, files, mesh) {
     fs.writeFileSync(path.join(out, "mesh.f64"), await meshModule()(new File([mesh], "torus.obj")));
     await decodeNatively(meshId, results);
     await check(meshId, results);
+    // The count of pieces is only made for the field files.
+    assert([...results.values()].every((record) => !record.pieces));
     const { fitMs } = results.values().next().value;
     console.log(
         `${files.length * budgets.length * methods.length} rows match the record. ` +
@@ -379,14 +386,14 @@ async function checkFields(page, files, mesh) {
 
 // The fixed sentences on the page must stay true of the recorded measurements.
 async function checkWords(study) {
-    const { headline, errors } = await load("describe.js");
+    const { headline, errors, lead, values, winners } = await load("describe.js");
     const { objects } = await load("objects.js");
     const html = fs.readFileSync(path.join(site, "index.html"), "utf8").replace(/\s+/g, " ");
     const says = (sentence) => assert(html.includes(sentence), "The page should say: " + sentence);
     const orbits = study[2];
     assert.equal(
         headline(orbits.get(8192), objects.orbits.thin),
-        "At 8 KiB the solver keeps all of the points inside the rings. The 8-bit grid keeps 56% here.",
+        "At 8 KiB the solver keeps all of the points inside the rings. The 8-bit grid keeps 83% here.",
     );
     assert.equal(
         headline(orbits.get(32768), objects.orbits.thin),
@@ -396,6 +403,33 @@ async function checkWords(study) {
         errors(orbits.get(8192)),
         /^The solver .* near the surface\. The grid .* volume\.$/,
     );
+
+    // The large results switch from the point count to the error near the surface.
+    const large = (record, model) => {
+        const text = values(record, model);
+        const names = ["adaptive.lead", "grid.lead", "lead.unit", "adaptive.leadNote"];
+        return [lead(record), winners(record).lead, ...names.map((name) => text[name])];
+    };
+    const note = "mean error near the surface";
+    const at8 = orbits.get(8192);
+    const points = "768 of 768 points still inside the rings";
+    assert.deepEqual(large(at8, objects.orbits), ["kept", "adaptive", "100", "83", "%", points]);
+    const at32 = orbits.get(32768);
+    const errors32 = [at32.adaptive, at32.grid].map((m) => m.near.toFixed(5));
+    const near = ["near", "adaptive", ...errors32, "", note];
+    assert.deepEqual(large(at32, objects.orbits), near);
+    const unmarked = { ...at32, total: 0 };
+    for (const method of methods) unmarked[method] = { ...at32[method], kept: 0 };
+    assert.deepEqual(large(unmarked, { name: "mesh.obj" }), near);
+    // One lost point must not be rounded up to 100, nor one kept point down to 0.
+    const almost = {
+        ...at8,
+        adaptive: { ...at8.adaptive, kept: 767 },
+        grid: { ...at8.grid, kept: 1 },
+    };
+    assert.deepEqual(large(almost, objects.orbits).slice(2, 4), ["99", "1"]);
+    const lost = { ...at8, grid: { ...at8.grid, kept: 0 } };
+    assert.equal(large(lost, objects.orbits)[3], "0");
 
     const cases = study.flatMap((results, id) =>
         [...results.values()].map((record) => ({ name: names[id], ...record })),
@@ -415,23 +449,44 @@ async function checkWords(study) {
     );
     says("On the gear at 8 and 12 KiB it also keeps more thin-part points.");
     const [a, b, c] = [4, 6, 8].map((kib) => orbits.get(kib * 1024).grid.kept);
-    says(`At 4, 6 and 8 KiB it keeps ${a}, ${b} and ${c} of the 768 points`);
+    says(`At 4, 6 and 8 KiB it keeps ${a}, ${b} and ${c} of the 768 points in the orbital rings`);
 
-    // Written by live_fields. The first row is the page's own position.
+    // Which method's number of separate pieces is closer to the original's.
+    const closer = (method) => {
+        const found = cases.filter((c) => winners(c).pieces === method);
+        return [found.length, [...new Set(found.map((c) => c.name))].sort()];
+    };
+    assert.deepEqual(closer("adaptive"), [5, ["orbits", "ring"]]);
+    assert.deepEqual(closer("grid"), [16, ["cube", "gear"]]);
+    says("closer to the original in 5, the grid's in 16 and the rest are equal");
+    says("Those 5 are the ring and the orbital rings, and the 16 are the gear and the cube.");
+    says("The solver often leaves loose pieces around the gear and the cube.");
+
+    // Written by live_fields. One row is the page's own position.
     const positions = rowsOf("live_positions.csv");
     const kept = positions.map((row) => Number(row.grid_kept));
     assert(positions.every((row) => row.solver_kept === row.total));
-    assert.equal(kept[0], c);
-    assert(Math.abs(positions[0].solver_near - orbits.get(8192).adaptive.near) < 1e-7);
+    const own = positions.findIndex((row) => row.turn_y === "30" && row.turn_x === "0");
+    assert.equal(kept[own], c);
+    assert.equal(Number(positions[own].grid_pieces), at8.pieces.grid);
+    assert(Math.abs(positions[own].solver_near - at8.adaptive.near) < 1e-7);
+    // Two positions are equally close to the median. The page uses the one better for the grid.
+    const sorted = [...kept].sort((x, y) => x - y);
+    const median = (sorted[5] + sorted[6]) / 2;
+    assert.equal(c, sorted[6]);
+    assert.equal(sorted[6] - median, median - sorted[5]);
+    says("one of the two positions nearest the median, the one where the grid keeps more");
     assert.equal(kept.filter((n) => n === 768).length, 1);
     const least = Math.round((100 * Math.min(...kept)) / 768);
-    says(`In ${kept.length} moved and tilted positions the solver kept every point inside`);
-    says(`The 8-bit grid kept ${least}% to all of them.`);
+    says(
+        `In ${kept.length} moved and tilted positions the solver kept every point inside the rings there.`,
+    );
+    says(`The 8-bit grid kept ${least}% to all of them, and`);
     says(`In one of the ${kept.length} positions the grid kept every point`);
 }
 
 async function checkPage(page, study) {
-    const { values } = await load("describe.js");
+    const { lead, values } = await load("describe.js");
     const { objects, budgets } = await load("objects.js");
     const text = (name) => page.locator(`[data-value="${name}"]`).first().textContent();
     const settled = () => page.waitForSelector("html[data-state=ready]", { timeout: 90000 });
@@ -493,6 +548,20 @@ async function checkPage(page, study) {
         assert(!(await divider.isVisible()));
         await page.click("button[data-view=surface]");
         if (across < 1000) continue;
+        // Names that the page does not use yet, so that a new design can rely on them.
+        await page.evaluate(() => {
+            for (const name of [
+                "adaptive.lead",
+                "grid.lead",
+                "lead.unit",
+                "adaptive.leadNote",
+                "grid.leadNote",
+            ]) {
+                const el = document.createElement("span");
+                el.dataset.value = name;
+                document.body.append(el);
+            }
+        });
         // Every recorded case is reachable, and the page shows its numbers.
         for (const [key, object] of Object.entries(objects)) {
             await page.click(`[data-object=${key}]`);
@@ -510,6 +579,8 @@ async function checkPage(page, study) {
                 );
                 delete expected["plain.bytes"];
                 assert.deepEqual(actual, Object.values(expected), `${key} ${budget}`);
+                const measure = lead(study[object.id].get(budget));
+                assert.equal(await page.getAttribute("html", "data-lead"), measure);
             }
         }
     }
@@ -602,6 +673,7 @@ async function checkImports(page, ready, text, setBudget) {
     assert(!(await page.locator("tr[data-thin-only]").isVisible()));
     assert.doesNotMatch(await text("headline"), /keep/);
     assert.match(await text("adaptive.near"), /^0\.\d{5}$/);
+    assert.equal(await page.getAttribute("html", "data-lead"), "near");
     // Every way back leads to the mesh on screen, and its slider still works.
     for (const [name, data, error] of [
         ["bad.stl", "solid", /Broken/],

@@ -233,10 +233,12 @@
                     <p>
                         The page opens on three thin rings at 8 KiB because thin parts are where the
                         solver helps most. In 12 moved and tilted positions the solver kept every
-                        point inside the rings. The 8-bit grid kept 56% to all of them. The solver
-                        has the lower error near the surface in all 66 saved cases. The grid has the
-                        lower whole-volume error in 24, including every object at 8 KiB. On the gear
-                        at 8 and 12 KiB it also keeps more thin-part points.
+                        point inside the rings there. The 8-bit grid kept 56% to all of them, and
+                        the page shows a position near the middle. The solver has the lower error
+                        near the surface in all 66 saved cases. The grid has the lower whole-volume
+                        error in 24, including every object at 8 KiB. On the gear at 8 and 12 KiB it
+                        also keeps more thin-part points. The solver often leaves loose pieces
+                        around the gear and the cube.
                     </p>
                     <button id="upload">
                         <svg viewBox="0 0 20 20">
@@ -245,7 +247,10 @@
                         Choose or drop an OBJ or STL
                     </button>
                     <input id="file" type="file" accept=".obj,.stl" hidden />
-                    <p>Your mesh stays on this device. Nothing is uploaded.</p>
+                    <p>
+                        Your mesh stays on this device. Nothing is uploaded. Fitting takes about 30
+                        seconds for a mesh with 1,000 triangles, and longer for larger ones.
+                    </p>
                     <p id="error" role="alert" hidden></p>
                 </section>
             </aside>
@@ -266,8 +271,9 @@
                     brick can cover a large empty part while many small ones follow a thin part. The
                     solver measures the error of many possible bricks and then picks the set with
                     the lowest total error under the budget. Here it uses
-                    <span data-value="adaptive.leaves">—</span> bricks. All objects use the same
-                    settings.
+                    <span data-value="adaptive.leaves">—</span> bricks. The six objects use the same
+                    settings. An imported mesh is given fewer cells to split, up to 1,024 per level
+                    where the six objects get 4,096, so that it can be fitted in the browser.
                 </p>
                 <p data-source="built-in">
                     The fields for the six objects were computed beforehand by the native build of
@@ -301,6 +307,16 @@
                     each, across a cube two units wide and within 0.02 of the surface. None of these
                     points are used for fitting.
                 </p>
+                <p data-source="built-in">
+                    The original here is made of <span data-value="original.pieces">—</span>
+                    separate pieces. The solver's version has
+                    <span data-value="adaptive.pieces">—</span> and the 8-bit grid's has
+                    <span data-value="grid.pieces">—</span>. Pieces are counted on a lattice of 129
+                    points per side, so a gap or fragment smaller than 1/64 of a unit can be missed.
+                    Parts that touch count as one. Over the 66 saved cases the solver's count is
+                    closer to the original in 5, the grid's in 16 and the rest are equal. Those 5
+                    are the ring and the orbital rings, and the 16 are the gear and the cube.
+                </p>
                 <p>
                     Each brick is fitted on its own, so neighbouring bricks can disagree where they
                     meet. That shows as steps, gaps or loose fragments. The gear and the cube show
@@ -308,9 +324,10 @@
                 </p>
                 <p>
                     The grid's result also depends on where its samples land. At 4, 6 and 8 KiB it
-                    keeps 758, 286 and 428 of the 768 points in the orbital rings. The rings were
+                    keeps 586, 474 and 640 of the 768 points in the orbital rings. The rings were
                     also moved and tilted at 8 KiB. In one of the 12 positions the grid kept every
-                    point, and in the others it lost some.
+                    point, and in the others it lost some. The page uses one of the two positions
+                    nearest the median, the one where the grid keeps more.
                 </p>
                 <p>
                     In Cell cost, lines outline the bricks. Colour shows how many bytes are stored

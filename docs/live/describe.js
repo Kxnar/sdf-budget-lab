@@ -30,6 +30,22 @@ export function errors({ adaptive, grid }) {
     );
 }
 
+// The one measure to show large. The point count says most while the two methods
+// differ or lose points. Once both keep every point, or an import has none to
+// count, the error near the surface takes over.
+export function lead({ total, adaptive, grid }) {
+    return Math.min(adaptive.kept, grid.kept) < total ? "kept" : "near";
+}
+
+function leadText(method, { total }, measure, thin) {
+    if (measure === "near") return [method.near.toFixed(5), "mean error near the surface"];
+    const percent = { all: "100", none: "0" }[share(method.kept, total)];
+    return [
+        percent ?? share(method.kept, total).slice(0, -1),
+        `${method.kept} of ${total} points still inside ${thin}`,
+    ];
+}
+
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
 // Every value the page can show, by the name used in its data-value attributes.
@@ -48,6 +64,17 @@ export function values(result, model) {
         text[name + ".near"] = method.near.toFixed(5);
         text[name + ".volume"] = method.volume.toFixed(5);
     }
+    const measure = lead(result);
+    text["lead.unit"] = measure === "kept" ? "%" : "";
+    for (const [name, method] of Object.entries({ adaptive, grid })) {
+        const [large, note] = leadText(method, result, measure, model.thin);
+        text[name + ".lead"] = large;
+        text[name + ".leadNote"] = note;
+    }
+    // The built-in objects also have a count of separate pieces.
+    for (const [name, count] of Object.entries(result.pieces ?? {})) {
+        text[name + ".pieces"] = String(count);
+    }
     // Only an import is fitted on this device.
     if (fitMs) {
         text.fit = seconds(fitMs);
@@ -56,12 +83,17 @@ export function values(result, model) {
     return text;
 }
 
-// Which method is ahead on each measure: "adaptive", "grid" or "tie".
-export function winners({ total, adaptive, grid }) {
+// Which method is ahead on each measure: "adaptive", "grid" or "tie". For pieces it
+// is the one whose count is closer to the original's.
+export function winners(result) {
+    const { total, adaptive, grid, pieces } = result;
+    const extra = (name) => Math.abs(pieces[name] - pieces.original);
     const pick = (a, b) => (a === b ? "tie" : a < b ? "adaptive" : "grid");
-    return {
+    const ahead = {
         kept: total ? pick(-adaptive.kept, -grid.kept) : "tie",
+        pieces: pieces ? pick(extra("adaptive"), extra("grid")) : "tie",
         near: pick(adaptive.near, grid.near),
         volume: pick(adaptive.volume, grid.volume),
     };
+    return { ...ahead, lead: ahead[lead(result)] };
 }

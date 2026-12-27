@@ -11,7 +11,7 @@ using namespace live;
 constexpr unsigned moved_ring = 7;
 constexpr std::size_t fine_side = 193;
 
-Shape moved(double dz) {
+Shape moved_ring_shape(double dz) {
     const std::shared_ptr<Oracle> ring = analytic_oracle("torus", .04);
     const Vec3 shift{0, 0, dz};
     Shape s{[=](Vec3 p) { return ring->distance(p - shift); },
@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     const unsigned id = std::stoul(argv[2]);
     const std::string base = std::string(argv[1]) + "/" + argv[2];
     // Half of one step of the 8 KiB grid, which has 20 samples per side.
-    const Scene scene(id == moved_ring ? moved(1. / 19) : shape(id),
+    const Scene scene(id == moved_ring ? moved_ring_shape(1. / 19) : shape(id),
                       id == moved_ring ? ring_id : id);
     const auto& probes = scene.probes;
     std::ostringstream out;
