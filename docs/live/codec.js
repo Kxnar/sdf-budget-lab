@@ -28,20 +28,20 @@ for (const cells of sides) {
 }
 
 // Pad to whole rows, because a texture is a rectangle.
-function rows(array, width) {
-    const height = Math.max(1, Math.ceil(array.length / width));
+function rows(array, width, spare = 0) {
+    const height = Math.max(1, Math.ceil((array.length + spare) / width));
     const padded = new array.constructor(width * height);
     padded.set(array);
     return [height, padded];
 }
 
-export function uploadField(gl, unit, buffer) {
-    const { runs, lists, leaves, costs } = survey(new Uint8Array(buffer));
+// `tables` is what survey() returns for the same bytes.
+export function uploadField(gl, unit, buffer, { runs, lists, leaves, costs }) {
     const table = new Float32Array(256 * 4);
     layouts.forEach(({ cells, bits, bytes }, i) => table.set([cells, bits, bytes], 4 * i));
     for (let i = 0; i < 256; i++) table[4 * i + 3] = stepSize(i);
     // One spare word, because reads of unaligned bits touch the next one.
-    const [height, bytes] = rows(new Uint8Array([...new Uint8Array(buffer), 0, 0, 0, 0]), 1024);
+    const [height, bytes] = rows(new Uint8Array(buffer), 1024, 4);
     const [runRows, runData] = rows(runs, 512);
     const [listRows, listData] = rows(lists, 2048);
     const [leafRows, leafData] = rows(leaves, 512);

@@ -81,7 +81,7 @@ async function main() {
         window.drawField = async (id, kib, method, side) => {
             const brick = await get(`${id}-${kib}.brick`);
             const grid = await get(`${id}-${kib}.${method === "fitted" ? "fitted" : "grid"}`);
-            window.main.upload({
+            await window.main.upload({
                 adaptive: { data: brick },
                 grid: { data: grid, side },
             });

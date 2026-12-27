@@ -5,6 +5,7 @@
 // worker behind the mesh on screen stays alive until something else is shown, so
 // a rejected or cancelled import can go back to it.
 import { loadFields } from "./fields.js";
+import { prepare } from "./tables.js";
 
 export function createEngine({ budgets, onprogress, onresult, onerror }) {
     const files = new Map(); // Object to a promise of its results by budget.
@@ -17,7 +18,15 @@ export function createEngine({ budgets, onprogress, onresult, onerror }) {
         if (model !== wanted.model || !result) return;
         shown = model;
         stopOthers();
+        prepareAll(results);
         onresult(result, model);
+    }
+
+    // Get the drawing tables ready for every budget. The slider reaches the nearest first.
+    function prepareAll(results) {
+        const away = ([budget]) => Math.abs(Math.log(budget / wanted.budget));
+        const nearest = [...results].sort((a, b) => away(a) - away(b));
+        prepare(nearest.map(([, { adaptive }]) => adaptive.data));
     }
 
     function stopOthers() {
@@ -57,6 +66,7 @@ export function createEngine({ budgets, onprogress, onresult, onerror }) {
             }
             session.results.set(data.budget, data);
             if (data.budget === wanted.budget) deliver(model, session.results);
+            else if (model === shown) prepareAll(session.results);
         };
         worker.postMessage({ file: model.file, budgets, budget: wanted.budget });
     }

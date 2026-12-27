@@ -1,6 +1,7 @@
 import { codecTextures, uploadField } from "./codec.js";
 import { gridTextures, uploadGrid } from "./grid.js";
 import { pacer } from "./pace.js";
+import { ready, tablesOf } from "./tables.js";
 
 const vertex = `#version 300 es
 void main() {
@@ -145,10 +146,28 @@ export async function renderer(canvas, testFragment) {
 
     const pace = pacer({ size: fullSize, paint, present, finished });
 
-    function upload({ adaptive, grid }) {
+    let newest = null; // The result to show.
+    let held = null; // A drawing that waits for it.
+    let loading = true;
+
+    // Put both fields on the graphics card, at once if the tables are ready. Until then the
+    // last picture stays.
+    async function upload(result) {
+        const { adaptive, grid } = (newest = result);
+        loading = true;
+        const tables = ready(adaptive.data) ?? (await tablesOf(adaptive.data));
+        if (newest !== result) return;
         uploadGrid(gl, loc, 0, grid);
-        uploadField(gl, ofGrid.length, adaptive.data);
+        uploadField(gl, ofGrid.length, adaptive.data, tables);
         pace.forget();
+        loading = false;
+        if (held) pace.draw(...held);
+        held = null;
+    }
+
+    function draw(view, quick) {
+        if (loading) held = [view, quick];
+        else pace.draw(view, quick);
     }
 
     // Draws the sharp picture at once, for scripts that read it back.
@@ -157,5 +176,5 @@ export async function renderer(canvas, testFragment) {
         paint(view, size, 0, size[1], false);
         present(size, true);
     }
-    return { gl, loc, upload, still, draw: pace.draw };
+    return { gl, loc, upload, still, draw };
 }

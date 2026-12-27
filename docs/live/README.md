@@ -73,7 +73,8 @@ brick. It is read with trilinear interpolation. The plain grid has the same size
 rounded to 8 bits. Its numbers are in How it works. Bytes count each packed buffer. They
 leave out solver tables, texture padding, the lowest sample per grid cell and the GPU index
 of the bricks in reach of each place. That index takes 0.5 to 1.4 MB, more than the fields
-themselves. It is made from the payload on upload, and every value is read from the payload.
+themselves. It is made from the payload in a worker, for every budget ahead of time, and every
+value is read from the payload.
 
 | Measure | Points |
 |:--|:--|
@@ -160,6 +161,7 @@ above the regions are left out.
 | `worker.js`, `mesh.js` | Fits an imported mesh with the C++ code. Reads OBJ and STL. |
 | `render.js`, `pace.js`, `trace.glsl` | WebGL setup, picture size and shading |
 | `grid.js`, `grid.glsl`, [`live_grid.hpp`](../../src/apps/live_grid.hpp) | The 8-bit grid and how it is read |
+| `tables.js`, `tables-worker.js` | Make the GPU index for every budget in a worker |
 | `codec.js`, `codec.glsl`, [`live_codec.hpp`](../../src/apps/live_codec.hpp) | The solver's leaf encoding |
 
 A field file is a four-byte little-endian header length, a JSON list with one record per

@@ -207,8 +207,8 @@ async function prepare(page) {
             data.set(points);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, side, side, 0, gl.RGBA, gl.FLOAT, data);
         };
-        window.decode = (id, budget) => {
-            decoder.upload(window.results[id].get(budget));
+        window.decode = async (id, budget) => {
+            await decoder.upload(window.results[id].get(budget));
             return decoder.read();
         };
 
@@ -247,8 +247,8 @@ async function prepare(page) {
                                    floatBitsToUint(after), 1u);
                 }`,
         );
-        window.walk = (id, budget, grid) => {
-            walker.upload(window.results[id].get(budget));
+        window.walk = async (id, budget, grid) => {
+            await walker.upload(window.results[id].get(budget));
             walker.gl.uniform1i(walker.loc("second"), grid);
             return walker.read();
         };
