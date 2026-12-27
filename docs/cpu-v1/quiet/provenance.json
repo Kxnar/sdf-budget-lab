@@ -1,0 +1,117 @@
+{
+  "machine": {
+    "platform": "Linux-7.3.7-arch1-1-x86_64-with-glibc2.44",
+    "architecture": "x86_64",
+    "cpu": "AMD Ryzen 7 5700U with Radeon Graphics",
+    "logical_cpus": 16,
+    "affinity": [
+      2
+    ],
+    "python": "3.13.13"
+  },
+  "workload": {
+    "feature": 0.04,
+    "fit_seed": 0,
+    "query_seed": 10000,
+    "surface_fraction": 0.5,
+    "noise_sigma": 0.02,
+    "packed_depth": 4
+  },
+  "inputs": {
+    "double_sphere_16384": {
+      "fit.bin": "564e06c7b823f77cc98b9cfe41081ec26513bfe5ead3bb6896f5e41100f4d966",
+      "queries.bin": "4d95f01581958d4fa3e11d1eae0b13e306d2d65201e68b910516de990835204f"
+    },
+    "double_sphere_32768": {
+      "fit.bin": "564e06c7b823f77cc98b9cfe41081ec26513bfe5ead3bb6896f5e41100f4d966",
+      "queries.bin": "4d95f01581958d4fa3e11d1eae0b13e306d2d65201e68b910516de990835204f"
+    },
+    "double_sphere_65536": {
+      "fit.bin": "564e06c7b823f77cc98b9cfe41081ec26513bfe5ead3bb6896f5e41100f4d966",
+      "queries.bin": "4d95f01581958d4fa3e11d1eae0b13e306d2d65201e68b910516de990835204f"
+    },
+    "double_sphere_8192": {
+      "fit.bin": "564e06c7b823f77cc98b9cfe41081ec26513bfe5ead3bb6896f5e41100f4d966",
+      "queries.bin": "4d95f01581958d4fa3e11d1eae0b13e306d2d65201e68b910516de990835204f"
+    },
+    "sphere_16384": {
+      "fit.bin": "371b9dc9659020fcaf70733b937699a2b5b6440d2316aac8ce0f35e55d4bd707",
+      "queries.bin": "3575de0e55b2d2e4c03671c749cd029898f0811d40ebbe1b19c2e1ee13de4ab8"
+    },
+    "sphere_32768": {
+      "fit.bin": "371b9dc9659020fcaf70733b937699a2b5b6440d2316aac8ce0f35e55d4bd707",
+      "queries.bin": "3575de0e55b2d2e4c03671c749cd029898f0811d40ebbe1b19c2e1ee13de4ab8"
+    },
+    "sphere_65536": {
+      "fit.bin": "371b9dc9659020fcaf70733b937699a2b5b6440d2316aac8ce0f35e55d4bd707",
+      "queries.bin": "3575de0e55b2d2e4c03671c749cd029898f0811d40ebbe1b19c2e1ee13de4ab8"
+    },
+    "sphere_8192": {
+      "fit.bin": "371b9dc9659020fcaf70733b937699a2b5b6440d2316aac8ce0f35e55d4bd707",
+      "queries.bin": "3575de0e55b2d2e4c03671c749cd029898f0811d40ebbe1b19c2e1ee13de4ab8"
+    },
+    "thin_box_16384": {
+      "fit.bin": "239df80f788501b56b325a7f3e4707bd2c892c3b04d865fa39ef98566f353f61",
+      "queries.bin": "a25423f13ce8b045d66e53c89c820eabbc5485b8c7a5aadcf365ebd01dca5118"
+    },
+    "thin_box_32768": {
+      "fit.bin": "239df80f788501b56b325a7f3e4707bd2c892c3b04d865fa39ef98566f353f61",
+      "queries.bin": "a25423f13ce8b045d66e53c89c820eabbc5485b8c7a5aadcf365ebd01dca5118"
+    },
+    "thin_box_65536": {
+      "fit.bin": "239df80f788501b56b325a7f3e4707bd2c892c3b04d865fa39ef98566f353f61",
+      "queries.bin": "a25423f13ce8b045d66e53c89c820eabbc5485b8c7a5aadcf365ebd01dca5118"
+    },
+    "thin_box_8192": {
+      "fit.bin": "239df80f788501b56b325a7f3e4707bd2c892c3b04d865fa39ef98566f353f61",
+      "queries.bin": "a25423f13ce8b045d66e53c89c820eabbc5485b8c7a5aadcf365ebd01dca5118"
+    },
+    "torus_16384": {
+      "fit.bin": "d2005e08675177085f0ea5d62bf8706e38282b70967651f540cef95ec9ba80b2",
+      "queries.bin": "758a4283db247b6410df6cc7cca45034eb692de1e662c6a055dcbe004edb373a"
+    },
+    "torus_32768": {
+      "fit.bin": "d2005e08675177085f0ea5d62bf8706e38282b70967651f540cef95ec9ba80b2",
+      "queries.bin": "758a4283db247b6410df6cc7cca45034eb692de1e662c6a055dcbe004edb373a"
+    },
+    "torus_65536": {
+      "fit.bin": "d2005e08675177085f0ea5d62bf8706e38282b70967651f540cef95ec9ba80b2",
+      "queries.bin": "758a4283db247b6410df6cc7cca45034eb692de1e662c6a055dcbe004edb373a"
+    },
+    "torus_8192": {
+      "fit.bin": "d2005e08675177085f0ea5d62bf8706e38282b70967651f540cef95ec9ba80b2",
+      "queries.bin": "758a4283db247b6410df6cc7cca45034eb692de1e662c6a055dcbe004edb373a"
+    }
+  },
+  "sha256": {
+    "generic-base/query": "cdb031404b3dc9ff4e6235f82c6b1cadc0303a1dde45e7e04f340e174d558b7a",
+    "generic-candidate/query": "63643b5d6b64bbc61c3944ed2789befbe1545cb0a4c6562cf0fb6b4aa05a7411",
+    "v3-base/query": "95f7d0ec0091e5fa8affd8f7d461b7010b2c50b5b990ad94ae15e2dbca1df4a4",
+    "v3-candidate/query": "427604c5bf604aa10bed621e71a9d27899c1a66ffb1fe9e7b05325e3463e7e7c",
+    "clang-base/query": "d895ad5a1759707e8a3bec26a03f12ea7fb52d46a9d61522fe8092b01a6504e4",
+    "clang-candidate/query": "b1ffa7589427811a13202e4172bc70fe304f921ba19f1a8e48cdf3b5b4fc2995",
+    "generic-old/query": "efc09baec593f4d5116f6139a5c4b3a134bc20904ddf68e2087d5e7e77fdbc50",
+    "generic-base/with-batch": "cde35e4502b5a2f520c9948f1a923eb0727d7455f39a2c176df825048dd270a0",
+    "v3-old/query": "5a8338baf4519ce1e4e8873529ad3b7ad812fc3512c3e7042987467303f9ed25",
+    "v3-base/with-batch": "d8cec613545ac892779b80bdec20bc221fa4e4e219553b44a3168f97ead750f4",
+    "generic-base/sdf_cpu_bench": "809dd9a0c33a2807f9e39914eaa14ee0445512f43f11e937ab99189b4c72792d",
+    "candidate-src/src/apps/query_benchmark.cpp": "8d9e4b8a125ec4c50dd609013063d6778c9ddcbd5a67f7f99b59c47e8a85fc5a"
+  },
+  "drivers": {
+    "compare_queries.py": "1b7001f44406a2dad07e4c65756071a2fd61708d8d6a970fd94c7fddbea3b5bc",
+    "compare_revisions.py": "b1b9840ba1abbef537401389381bc05046007c6fb5c4be230e40a035ba3e2f27",
+    "cpu_bench.py": "b63d57ab27eadf73b55f2b1d69bfda01e04d9964ca1e5c9205c8d26eb695aae1"
+  },
+  "history": {
+    "baseline": {
+      "commit": "abc5b1d2fba7974f326252da5f21ef22a59e0696",
+      "app_sha256": "46823bb411f1f3fca8d132f827cd699fd85cc12321dedc8bcf3270ec9d4cb8c3",
+      "binary_sha256": "2680d6d8863e6c55e93844c73ec2d371a856a7fb50c299b1fdbda1e022f33419"
+    },
+    "candidate": {
+      "commit": "8d195673fafb600f200488207997881ed9a2969a",
+      "app_sha256": "558e5f58d1b6954dc523f568d6d51b3904091f8627bbd168fcdfe0d1d33ba4f6",
+      "binary_sha256": "648735553e2790af335b27af3460cc860dc2951819df9dedca9b8a46260e2c65"
+    }
+  }
+}

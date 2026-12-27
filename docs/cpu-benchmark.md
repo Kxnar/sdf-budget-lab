@@ -173,6 +173,20 @@ their cap on thin features that coarse grids can miss completely.
 
 ## GCC historical comparison
 
+The 27 December quiet repeat measured **43.67% lower median packed q8 query
+time** (95% interval 43.26–43.87%) for `8d19567` against `abc5b1d`. All 384 pairs
+were faster across the same 16 cells. The earlier 43.73% estimate is inside
+that interval. Both rebuilt binaries matched their published SHA-256 hashes.
+This measures a loop of single-point calls, separate from the later batch API.
+
+Use the same command below with `--rounds 24` and a fresh folder, following
+the [quiet protocol](cpu-v1/quiet/protocol.md). The one-minute load rose
+from 0.45 to 1.01. The [raw rounds](cpu-v1/quiet/history.csv) include build
+times and both unchanged controls. Median grid time rose 0.08% and adaptive
+time fell 0.11%. Both control intervals include zero change.
+
+### Earlier GCC run
+
 On a Ryzen 7 5700U (Linux x86-64, GCC 16.2.1, Release, CGAL off), `8d19567`
 reduced warm serial packed q8 time by **43.73%** against `abc5b1d`. The 16 shape
 and cap medians ranged from 35.59% to 49.69% lower, and all 192 pairs were faster.
@@ -328,14 +342,34 @@ visible even between identical serial implementations. These results cover
 warm throughput on this CPU, with no guarantee for individual calls, other
 hardware, different query distributions or end-to-end application runtime.
 
-### Rerun after the rounding fix
+### Quiet batch repeat after the rounding fix
+
+On 27 December, `0ad771a` reduced median query time for Vec3 batches against
+the matched serial loop at `8d19567` by **43.05–45.56% for q8** and
+**40.85–43.02% for f32**. Both ranges exceed the earlier shared-host results
+(28.91–40.63% and 26.81–39.19%). These are separate from the historical q8
+comparison. Use the commands below with 12 pairs per cell and the
+[quiet timing conditions](cpu-v1/quiet/protocol.md).
+
+| Linux Release build | Run | q8 reduction (95% CI) | f32 reduction (95% CI) | Load, start → end |
+|---|---:|---:|---:|---:|
+| Ubuntu GCC 15.2.0 v3 | 1 | 45.56% (44.97–45.67) | 43.02% (42.11–43.30) | 0.38 → 0.51 |
+| GCC 16.2.1 generic | 1 | 43.79% (43.21–44.00) | 41.27% (41.14–41.62) | 0.26 → 0.40 |
+| Ubuntu GCC 15.2.0 v3 | 2 | 44.90% (44.49–45.26) | 42.81% (41.52–43.12) | 0.56 → 0.60 |
+| GCC 16.2.1 generic | 2 | 43.05% (42.90–43.52) | 40.85% (40.47–41.35) | 0.27 → 0.41 |
+
+The [raw timings](cpu-v1/quiet/batch.csv) include both input layouts. Both
+batch modes beat both matched serial loops in every cell at the median.
+[Cell results](cpu-v1/quiet/cells.csv) include serial controls that got slower.
+
+### Earlier shared-host run after the rounding fix
 
 At `0ad771a`, both the Ubuntu 26.04 GCC 15.2.0 amd64v3 build and the Arch
 GCC 16.2.1 generic build passed the original bitwise tests. The table gives
 median paired reductions in warm Vec3 query time against `8d19567` compiled
 with the same rounding rule. This measures the benefit of batching on each
 compiler. It cannot isolate the cost of fixing a previously different answer.
-All four runs are provisional due to shared-host load.
+All four earlier runs shared the host with other jobs.
 
 | Compiler and run | Grid | Packed q8 | Packed f32 | One-minute load |
 |---|---:|---:|---:|---:|
@@ -377,28 +411,37 @@ done
 
 ## Serial packed queries after the batch work
 
-On a Ryzen 7 5700U, `b3a71d4` reduced the time to query one point at a time
-against `92e9258`. The table shows median paired reductions across four shapes
-and four caps. **These numbers are provisional** because other jobs shared the
-laptop. They measure a separate change from the earlier q8 and batch results.
+On a Ryzen 7 5700U, `b3a71d4` cut median warm serial query time for packed
+fields by **about 11–16%** against `92e9258` across the tested compiler builds.
+The quiet repeats on 27 December ranged from 11.08% to 16.42%, close to the
+[earlier shared-host range](cpu-v1/serial_pairs.csv) of 10.96–16.24%.
+The table compares q8 and f32 separately on torus, thin box, double sphere
+and sphere at 8, 16, 32 and 64 KiB. Each pair used the same 32,768 queries.
 
-| Linux Release build | Pairs per cell | q8 | f32 | One-minute load |
+| Linux Release build | Pairs per cell | q8 reduction (95% CI) | f32 reduction (95% CI) | Load, start → end |
 |---|---:|---:|---:|---:|
-| GCC 16.2.1 generic | 16 | 14.79% | 15.05% | 2.23–2.25 |
-| GCC 16.2.1 generic | 24 | 14.91% | 15.15% | 2.18–2.20 |
-| Ubuntu GCC 15.2.0 x86-64-v3 | 16 | 14.91% | 16.08% | 2.23 |
-| Ubuntu GCC 15.2.0 x86-64-v3 | 24 | 15.15% | 16.24% | 2.20 |
-| Clang 23.1.5 | 16 | 12.06% | 10.96% | 2.22–2.23 |
-| Clang 23.1.5 | 24 | 11.33% | 11.44% | 2.20–2.22 |
+| GCC 16.2.1 generic | 16 | 14.68% (14.30–15.17) | 15.01% (14.63–15.30) | 0.18 → 0.41 |
+| GCC 16.2.1 generic | 24 | 14.48% (14.26–14.92) | 14.74% (14.43–15.22) | 0.18 → 0.33 |
+| Ubuntu GCC 15.2.0 v3 | 16 | 14.98% (14.20–15.28) | 16.42% (15.80–16.69) | 0.39 → 0.39 |
+| Ubuntu GCC 15.2.0 v3 | 24 | 14.18% (13.68–14.50) | 16.29% (15.62–16.73) | 0.62 → 0.62 |
+| Clang 23.1.5 | 16 | 11.45% (11.06–11.79) | 11.13% (10.72–11.55) | 0.37 → 0.58 |
+| Clang 23.1.5 | 24 | 11.85% (11.34–12.08) | 11.08% (10.75–11.30) | 0.60 → 0.71 |
 
-[Paired timings, load and hashes](cpu-v1/serial_pairs.csv) cover 3,840 pairs.
-The candidate was faster in 3,834. Separating baseline-first and candidate-first
-rounds, all 384 medians favored the candidate, including every cap for both
-encodings on each compiler in both runs. The smallest reduction was 6.80%.
-All 32 packed prediction streams matched the saved GCC hashes on every build.
-Each pair shares the same 32,768 queries and each worker writes the same output
-layout. The score is the median of the within-cell medians of
-`100 * (1 - candidate_ns / baseline_ns)`. The grid control is outside this table.
+The new path was faster in 3,804 of 3,840 individual packed pairs. All 192
+packed cell medians improved, as did all 384 medians split by execution order.
+The smallest order-specific reduction was 6.16%. Median time for the unchanged
+grid control increased by at most 0.16%, with every interval including zero.
+All prediction hashes matched the published GCC matrix.
+
+The [protocol](cpu-v1/quiet/protocol.md) fixes the counts and interval method.
+For each cell take the median of the paired after/before ratios. Take the
+median of these 16 ratios and report `100 × (1 − ratio)`. Intervals resample
+adjacent forward/reverse rounds within each cell. They describe run noise on
+these fixed workloads. The three studies have different baselines and their
+reductions should not be added.
+
+[Raw serial timings](cpu-v1/quiet/serial.csv) · [Medians and ratios by cell](cpu-v1/quiet/cells.csv) ·
+[Run summaries](cpu-v1/quiet/summary.csv) · [Start and end loads](cpu-v1/quiet/sessions.csv)
 
 ### Where the time went
 
@@ -425,7 +468,9 @@ a gain for custom domains, shallow trees, construction or the batch API.
 
 ### Repeat the serial comparison
 
-In a checkout containing the change, set `BOOST` and `LOCK` as above. Run the
+Check out `b3a71d4` for the candidate and set `BOOST` and `LOCK` as above.
+For the quiet repeat follow the [per-invocation gate](cpu-v1/quiet/protocol.md)
+before each call to `serial_run`, including back-to-back calls. Run the
 following in Bash once per compiler, using a fresh directory for each pair of
 builds. The v3 run used Ubuntu 26.04's amd64v3 GCC package and sysroot. Use its
 compiler and headers together. Set `V3_CXX` to that compiler or a wrapper which
