@@ -132,16 +132,11 @@ function explain(field, isRing) {
                   "fills in the space between the spheres.";
     }
     if (field.method === "packed") {
-        return (
-            `The tree minimises squared error. ${field.cells.length} leaves meet this plane. ` +
-            "Change precision to see how the allocation shifts."
-        );
+        return `Depth-five allocation · ${field.cells.length} leaves intersect this plane.`;
     }
     return field.method === "adaptive_risk"
-        ? "A wrong sign adds a penalty to squared error. " +
-              "Splits that fix these mistakes become more valuable."
-        : "Each split targets the largest drop in mean squared error (MSE) per byte. " +
-              "A small distance error can still flip the sign.";
+        ? "Greedy MSE reduction with a penalty for sign errors."
+        : "Greedy MSE reduction per byte.";
 }
 
 let reference, query;
@@ -182,31 +177,12 @@ function update() {
         ),
     );
     const field = menu[index];
-    const grid = menu[0];
     const errorMode = selected("view") === "error";
     const title = methods[index][2];
     byId("cap").textContent = cap / 1024 + " KiB";
-    byId("feature").textContent = isRing ? "a thin ring" : "a narrow gap";
-    const story = byId("story");
-    if (index !== 0) {
-        const target = isRing ? "centreline" : "gap";
-        story.textContent =
-            `This tree gets ${field.correct} ${target} probes right ` +
-            `versus ${grid.correct} for the grid. Volume MAE rises from ` +
-            `${grid.volume.toFixed(5)} to ${field.volume.toFixed(5)}.`;
-    } else if (grid.correct === 0) {
-        const loss = isRing ? "loses the entire ring" : "fills the gap between the spheres";
-        story.textContent =
-            "The grid has the lowest mean absolute error across the volume, " + `yet it ${loss}.`;
-    } else if (isRing) {
-        story.textContent =
-            `The grid samples the centre plane directly. It captures ` +
-            `${grid.correct} of ${grid.count} points along the ring’s centreline.`;
-    } else {
-        story.textContent =
-            "All six fields keep the gap clear at every probe. " +
-            "The error map shows where they differ.";
-    }
+    byId("feature").textContent = isRing ? "Thin ring" : "Twin spheres";
+    byId("story").textContent = "Precomputed C++ fields · Seed 0 · " +
+        (isRing ? "256 centreline probes" : "128 gap probes");
     byId("score-label").textContent = isRing ? "Inside %" : "Gap clear %";
     choices.forEach((label, i) => {
         const percent = (100 * menu[i].correct) / menu[i].count;
@@ -220,7 +196,7 @@ function update() {
     byId("field-name").textContent = errorMode ? "Absolute error" : title;
     byId("detail").textContent = index
         ? `${field.cells.length} cells`
-        : `${grid.cells[0][2] + 1}³ grid`;
+        : `${field.cells[0][2] + 1}³ grid`;
     byId("bytes").textContent = field.bytes.toLocaleString("en-GB");
     for (const key of ["volume", "near", "tail"]) {
         byId(key).textContent = field[key].toFixed(5);

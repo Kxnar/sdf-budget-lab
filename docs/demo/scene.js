@@ -189,11 +189,12 @@
         const passed =
             field.components === 1 && !field.chi && !field.boundary && !field.nonmanifold;
         draw(frame);
-        el("mesh").textContent = passed ? "✓ Mesh passed" : "Mesh failed";
+        el("mesh").textContent = passed ? "Mesh passed" : "Mesh failed";
         el("mesh").classList.toggle("failed", !passed);
         el("mesh").title =
             field.components +
-            " components · Euler " +
+            (field.components === 1 ? " component" : " components") +
+            " · Euler " +
             field.chi +
             " · " +
             field.boundary +
@@ -204,20 +205,10 @@
         el("missed").textContent = format(frame.missed);
         el("extra").textContent = format(frame.extra);
         el("camera").textContent = Math.round(a) + "° / " + Math.round(b) + "°";
-        const subject = shape === "washer" ? "washer" : "ring";
-        el("ray-summary").textContent =
-            frame.hits === 0
-                ? "At " + cap + " KiB the grid loses the whole ring at this angle."
-                : passed && frame.missed
-                  ? "The " +
-                    subject +
-                    " passes the mesh check, but rays still slip past its " +
-                    (shape === "washer" ? "edges." : "surface.")
-                  : !passed
-                    ? "At " + cap + " KiB the compressed " + subject + " fails the mesh check."
-                    : "The mesh passes and this view has no missed rays.";
-        el("retained").textContent =
-            "This field retains " + format(field.bytes) + " bytes, including the query object.";
+        el("ray-summary").textContent = frame.hits === 0
+            ? "The grid misses the whole ring at this angle."
+            : `${format(field.bytes)} bytes retained · ${el("mesh").title}`;
+        el("retained").textContent = `Storage including query object · ${format(field.bytes)} bytes`;
     }
 
     // Bound the queue to one outstanding render and the latest requested view.

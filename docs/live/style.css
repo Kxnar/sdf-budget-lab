@@ -2,8 +2,8 @@
     --ink: #1f2024;
     --muted: #53555a;
     --yellow: #ffda40;
-    --page: min(92%, 1560px);
-    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --page: min(93%, 1180px);
+    font: 15px/1.45 Arial, sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
     background: white;
@@ -20,7 +20,7 @@ button {
     cursor: pointer;
 }
 button:disabled { cursor: default }
-a { color: inherit; text-underline-offset: 3px }
+a { color: #064fa3; text-underline-offset: 3px }
 a:hover, summary:hover { text-decoration-thickness: 2px }
 :focus-visible { outline: 3px solid #2963af; outline-offset: 2px }
 /* Keep the focus ring outside the tick labels and the enlarged canvas. */
@@ -39,27 +39,28 @@ header {
     justify-content: space-between;
     width: var(--page);
     margin: auto;
-    min-height: clamp(64px, 8svh, 90px);
+    padding: 18px 0 10px;
+    border-bottom: 2px solid var(--ink);
 }
-header strong { font-size: 22px; font-weight: 730; letter-spacing: -.045em }
-nav { gap: 24px; font-size: 15px; font-weight: 550 }
-nav a { padding-block: 12px; text-decoration: none }
-nav a:hover { text-decoration: underline }
-h1 {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: clamp(28px, 2.5vw, 40px);
-    letter-spacing: -.046em;
-    font-weight: 655;
-    line-height: 1.2;
-    white-space: nowrap;
+header strong, h1, h2, .method { font-family: Georgia, "Times New Roman", serif; line-height: 1.2 }
+header strong { font-size: 22px }
+nav { gap: 22px }
+.repo { font-weight: bold }
+h1 { font-size: 31px; margin: 20px auto 4px; width: var(--page) }
+.subtitle { width: var(--page); margin: auto; color: var(--muted); font-size: 14px }
+@media (max-width: 760px) {
+    header { flex-wrap: wrap; padding: 12px 0 8px; gap: 9px }
+    header strong { font-size: 18px }
+    nav { order: 1; width: 100%; justify-content: space-between; font-size: 13px }
+    .repo { font-size: 13px }
+    h1 { font-size: 26px; margin-top: 14px }
+    .subtitle { font-size: 13px }
 }
 
 /* Reserve the space between the two result columns for the shared view. */
 .comparison {
-    --side: clamp(260px, 21.5vw, 350px);
-    width: min(86vw, 1560px);
+    --side: 260px;
+    width: var(--page);
     margin: auto;
     display: grid;
     grid-template-columns: var(--side) 1fr var(--side);
@@ -68,7 +69,7 @@ h1 {
 #stage {
     position: relative;
     grid-area: 1 / 2;
-    height: clamp(380px, calc(92svh - 333px), min(48vw, 760px));
+    height: clamp(355px,50svh,525px);
     min-width: 0;
     isolation: isolate;
 }
@@ -150,17 +151,17 @@ thead, tbody { display: grid }
 tr { display: grid; align-items: baseline }
 thead tr { grid-template-columns: var(--side) 1fr var(--side) }
 thead th {
-    font-size: clamp(22px, 1.75vw, 28px);
+    font-size: 22px;
     font-weight: 620;
-    letter-spacing: -.034em;
+    letter-spacing: normal;
 }
 thead th:last-child { grid-column: 3 }
 th, td { padding: 0; pointer-events: auto }
 .large {
     display: block;
-    font-size: clamp(60px, 4.95vw, 80px);
+    font-size: 36px;
     font-weight: 650;
-    letter-spacing: -.05em;
+    letter-spacing: normal;
     line-height: 1.05;
     margin: 5px auto 8px;
     width: fit-content;
@@ -175,18 +176,18 @@ thead th[data-winner=grid]:last-child .large { box-shadow: inset 0 -.13em var(--
     margin: auto;
     max-width: 260px;
     color: var(--muted);
-    font-size: 17px;
-    font-weight: 460;
+    font-size: 14px;
+    font-weight: 400;
     letter-spacing: normal;
     text-wrap: balance;
 }
 tbody {
-    margin-top: clamp(24px, 4svh, 42px);
-    gap: clamp(12px, 1.6svh, 18px);
+    margin-top: 18px;
+    gap: 10px;
 }
 tbody tr {
     grid-template-columns: var(--side) 1fr var(--side);
-    font-size: clamp(15px, 1.12vw, 17px);
+    font-size: 14px;
 }
 tbody th {
     text-align: left;
@@ -194,7 +195,7 @@ tbody th {
     font-weight: 430;
     justify-self: start;
 }
-td { justify-self: end; font-weight: 490; white-space: nowrap }
+td { font-family: "Courier New", monospace; justify-self: end; font-weight: 490; white-space: nowrap }
 tbody tr > :nth-child(-n+2) { grid-area: 1 / 1 }
 tbody tr > :nth-child(n+3), #smooth > * { grid-area: 1 / 3 }
 td[data-winner=adaptive][data-value^=adaptive],
@@ -217,7 +218,9 @@ td[data-winner=grid][data-value^=grid] {
 /* The ticks sit over the centres of the thumb at its eleven stops. */
 #control {
     background: var(--yellow);
-    min-height: clamp(90px, 11.5svh, 108px);
+    min-height: 80px;
+    width: var(--page);
+    margin: auto;
     justify-content: center;
     gap: min(3vw, 70px);
 }
@@ -229,15 +232,15 @@ td[data-winner=grid][data-value^=grid] {
     font-weight: 570;
 }
 output {
-    font-size: clamp(32px, 3.2vw, 54px);
-    letter-spacing: -.05em;
+    font-size: 24px;
+    letter-spacing: normal;
     font-weight: 660;
     white-space: nowrap;
 }
 output span { font-size: 1.24em; letter-spacing: -.065em }
 .ruler {
-    --thumb: 50px;
-    --height: 38px;
+    --thumb: 34px;
+    --height: 28px;
     width: min(65%, 1100px);
     position: relative;
     display: grid;
@@ -263,7 +266,7 @@ output span { font-size: 1.24em; letter-spacing: -.065em }
     height: var(--height);
     margin-top: calc((9px - var(--height)) / 2);
     background: var(--grip);
-    border-radius: 10px;
+    border-radius: 2px;
     box-shadow: 0 2px 3px #65480052, 0 1px 0 #888 inset;
 }
 #budget::-moz-range-thumb {
@@ -271,7 +274,7 @@ output span { font-size: 1.24em; letter-spacing: -.065em }
     height: var(--height);
     border: none;
     background: var(--grip);
-    border-radius: 10px;
+    border-radius: 2px;
     box-shadow: 0 2px 3px #65480052, 0 1px 0 #888 inset;
 }
 #ticks {
@@ -300,16 +303,16 @@ aside {
     width: var(--page);
     margin: 11px auto;
     text-align: center;
-    font-size: clamp(14px, 1.1vw, 17px);
+    font-size: 14px;
     text-wrap: balance;
     overflow-wrap: anywhere;
 }
-aside > p:first-child { display: block }
-aside strong { font-weight: 605 }
+
+aside strong { font-weight: normal }
 .limits { font-size: 14px; color: var(--muted); margin-top: 5px }
-#objects { justify-content: center; gap: 3vw; width: var(--page); margin: auto }
+#objects { justify-content: center; gap: 2%; width: var(--page); margin: auto }
 #objects p { max-width: 135px; font-size: 15px; color: var(--muted) }
-#objects div { display: flex; justify-content: space-between; width: min(43vw, 740px) }
+#objects div { display: flex; justify-content: space-between; width: 54% }
 [data-object] {
     display: grid;
     justify-items: center;
@@ -319,7 +322,7 @@ aside strong { font-weight: 605 }
     font-size: 14px;
     gap: 3px;
     font-weight: 500;
-    border-radius: 13px;
+    border-radius: 2px;
 }
 [data-object]::before {
     content: "";
@@ -339,10 +342,10 @@ aside strong { font-weight: 605 }
     align-content: center;
     height: 78px;
     gap: 7px;
-    width: min(32vw, 440px);
+    width: 30%;
     padding: 4px 12px;
     border: 1.5px dashed #88898e;
-    border-radius: 11px;
+    border-radius: 2px;
     font-size: 16px;
 }
 #upload small { font-size: 14px; color: var(--muted); line-height: 1.25; text-wrap: balance }
@@ -397,13 +400,15 @@ u { text-underline-offset: 3px; font-weight: 580 }
 }
 footer {
     width: var(--page);
-    margin: 48px auto 32px;
-    justify-content: center;
+    margin: 20px auto;
+    border-top: 1px solid #bcc6cf;
+    padding-top: 12px;
+    justify-content: space-between;
     gap: 24px;
     align-items: baseline;
 }
 footer > a { white-space: nowrap }
-details { max-width: 720px; line-height: 1.58; scroll-margin-top: 28px }
+details { max-width: 760px; line-height: 1.5; scroll-margin-top: 28px }
 summary { cursor: pointer; font-weight: 620 }
 details h2 { margin-top: 26px; font-size: 22px; letter-spacing: -.03em }
 details p { margin-block: 14px }
@@ -420,15 +425,6 @@ details p { margin-block: 14px }
     #upload small { font-size: 13px }
 }
 @media (max-width: 1150px) {
-    header { flex-wrap: wrap; padding-top: 8px; column-gap: 10px }
-    h1 {
-        position: static;
-        order: 1;
-        transform: none;
-        width: 100%;
-        text-align: center;
-        margin: 6px 0 16px;
-    }
     #objects { flex-wrap: wrap; justify-content: space-evenly; gap: 12px }
     #objects div { width: 74% }
     #objects p { width: 20% }
@@ -440,11 +436,11 @@ details p { margin-block: 14px }
     .comparison { --side: 240px }
     tbody tr { font-size: 14px }
     .note { font-size: 15px }
-    .large { font-size: 54px }
+
     #smooth th { max-width: 146px }
 }
 @media (max-width: 940px) {
-    .comparison { display: block; position: relative; width: min(94%, 680px) }
+    .comparison { display: block; position: relative; margin-top: 15px; width: min(94%, 680px) }
     #stage { height: min(54vw, 380px) }
     #split::before { top: 24px }
     #divider span { width: 36px; height: 36px }
@@ -454,12 +450,12 @@ details p { margin-block: 14px }
     .method { position: absolute; top: 2px; margin: 0; pointer-events: none }
     th:first-child .method { left: 0 }
     th:last-child .method { right: 0 }
-    .large { font-size: 42px; margin: 2px auto 4px }
+    .large { font-size: 30px; margin: 2px auto 4px }
     .note { font-size: 15px }
     table { padding-top: 10px }
     tbody { margin: 14px 0 2px; gap: 5px }
     tbody tr { grid-template-columns: 1fr 2fr 1fr; font-size: 15px }
-    tbody th, td { justify-self: center; text-align: center }
+    tbody th, td { font-family: "Courier New", monospace; justify-self: center; text-align: center }
     tbody tr > th:first-child, #smooth th { grid-column: 2; max-width: none }
     tbody th[aria-hidden] { display: none }
     #smooth th { white-space: nowrap }
@@ -472,10 +468,6 @@ details p { margin-block: 14px }
     footer { flex-wrap: wrap }
 }
 @media (max-width: 600px) {
-    header { padding-top: 4px; min-height: 0 }
-    header strong { font-size: 16px }
-    nav { gap: 10px; font-size: 12px }
-    h1 { font-size: clamp(18px, 5.77vw, 29px); margin: 4px 0 11px }
     #stage { height: clamp(218px, 61vw, 325px) }
     #divider span { width: 32px; height: 32px; gap: 4px }
     #divider span::before, #divider span::after { border-width: 5px; border-left-width: 0 }
@@ -483,11 +475,11 @@ details p { margin-block: 14px }
     #legend span { gap: 3px }
     #legend i { width: 9px; height: 9px }
     thead th { font-size: 15px }
-    .large { font-size: 34px }
+    .large { font-size: 26px }
     .note { font-size: 13px; line-height: 1.18 }
-    table { padding-top: 5px }
+    table { padding-top: 23px }
     /* The two columns share the label on narrow screens. */
-    .method + .note { width: calc(200% + 10px); max-width: none }
+    .method + .note { position: absolute; left: 0; width: 100%; max-width: none; margin-top: -18px }
     thead tr { align-items: end }
     th:last-child .method + .note { display: none }
     tbody { margin-top: 9px; gap: 3px }
@@ -508,19 +500,17 @@ details p { margin-block: 14px }
     #objects { width: 94%; gap: 3px }
     #objects div { order: -1; width: 100% }
     #objects p { width: 100%; max-width: none; text-align: center; font-size: 12px }
-    [data-object] { width: 15.2%; height: 58px; gap: 2px; font-size: 12px; border-radius: 10px }
+    [data-object] { width: 15.2%; height: 58px; gap: 2px; font-size: 12px; border-radius: 2px }
     [data-object]::before { width: 36px; height: 36px }
-    #upload { font-size: 13px; gap: 2px; padding: 4px; min-height: 60px; border-radius: 8px }
+    #upload { font-size: 13px; gap: 2px; padding: 4px; min-height: 60px; border-radius: 2px }
     #upload small { font-size: 12px }
     footer { font-size: 14px; margin: 18px auto; gap: 16px }
 }
 @media (max-width: 365px) {
-    header strong { font-size: 14px }
-    nav { font-size: 11px; gap: 9px }
     #views { font-size: 12px; gap: 11px }
     #legend { gap: 5px; font-size: 11px }
     .wide { display: none }
-    .large { font-size: 31px }
+    .large { font-size: 23px }
     tbody tr { font-size: 12px }
     #ticks { font-size: 12px }
 }

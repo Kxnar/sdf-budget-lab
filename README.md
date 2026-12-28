@@ -1,25 +1,19 @@
 # SDF Budget Lab
 
-A C++17 solver chooses where to store detail in a 3D signed distance field under a file size limit.
+C++17 octree allocation for signed distance fields under a fixed byte budget.
+
+[Live solver](https://kxnar.github.io/sdf-budget-lab/) · [Field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/) · [Build the demo](docs/live/README.md)
 
 [![A drilled cube stored in 32 KiB by the solver, a trilinear 8-bit grid and a refitted cubic 8-bit grid, beside the original.](docs/cube-32KiB.png)](https://kxnar.github.io/sdf-budget-lab/)
 
-A drilled cube in 32 KiB. The error is the mean near the surface, as a percentage of the width of
-the box around the cube. The refitted cubic grid has the smoother surface, and at 4 and 8 KiB it
-can have the lower error too, on shapes that fill much of the box.
-
-[Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/) · [Build the page](docs/live/README.md)
+Drilled cube at 32 KiB. Near-surface MAE is expressed as a percentage of the bounding box width.
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
-## Why not just use an 8-bit grid?
-
-The solver divides space into bricks. A brick is a small block of samples, and bricks can differ in
-size and in bits per sample, so more bytes can go where the shape is thin or detailed. A grid
-spreads its samples evenly.
+## Adaptive bricks vs. refitted cubic grid
 
 At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than a refitted cubic
-8-bit grid in 238 of 252 cases, by a median of 61%. That is the cubic grid in the picture. It had
+8-bit grid in 238 of 252 cases, by a median of 61%. The grid had
 the lower error in the other 14, all at 32 KiB or less, and in the worst case the bricks had twice
 its error. Bricks are also slower to read. Near the surface a query took 4.5 to 6.6 times as long
 as on the refitted cubic grid, as medians over 20 shapes at 8, 32 and 128 KiB.
@@ -28,9 +22,7 @@ as on the refitted cubic grid, as medians over 20 shapes at 8, 32 and 128 KiB.
 <details>
 <summary>Ring, allocation and error studies</summary>
 
-A signed distance field (SDF) tells you how far a point is from a surface. Negative means inside,
-positive means outside. In the experiment below, **the uniform grid had the lowest mean
-absolute error (MAE) across the volume and lost the entire ring.**
+At 32 KiB the uniform grid had the lowest volume MAE and lost the entire ring.
 
 ![The grid loses the ring. Adaptive fits recover more of it, especially with a sign penalty.][ring]
 
