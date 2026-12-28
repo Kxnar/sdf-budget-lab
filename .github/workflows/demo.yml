@@ -45,6 +45,14 @@ jobs:
           source build-sdk/emsdk_env.sh
           export CHROMIUM="$(command -v google-chrome)"
           bash scripts/live/build.sh build-live --check
+      - name: Show changed measurements if verification failed
+        if: failure()
+        run: |
+          if test -f build-live/live_measurements.csv; then
+            ldd --version | head -1
+            c++ --version | head -1
+            diff -u tests/live_measurements.csv build-live/live_measurements.csv
+          fi
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
