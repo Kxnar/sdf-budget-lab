@@ -1,6 +1,6 @@
 # Bricks without steps between leaves
 
-**Near the surface, the bricks had a lower error than the strongest 8-bit grid tested in 238 of 252
+**Near the surface, the bricks had a lower error than a refitted cubic 8-bit grid in 238 of 252
 cases, by a median of 61%.** The cases are all 42 shapes this project has for the method, at six
 limits from 4 to 128 KiB. The grid has the same limit, is fitted to the same points as the bricks
 and is read with cubic interpolation. In the worst case, the orbits at 4 KiB, the bricks had twice

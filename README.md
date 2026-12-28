@@ -18,11 +18,11 @@ The solver divides space into bricks. A brick is a small block of samples, and b
 size and in bits per sample, so more bytes can go where the shape is thin or detailed. A grid
 spreads its samples evenly.
 
-At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than the strongest
-8-bit grid tested in 238 of 252 cases, by a median of 61%. That is the refitted cubic grid in the
-picture. It had the lower error in the other 14, all at 32 KiB or less, and in the worst case the
-bricks had twice its error. Bricks are also slower to read. Near the surface a query took 4.5 to
-6.6 times as long as on the refitted cubic grid, as medians over 20 shapes at 8, 32 and 128 KiB.
+At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than a refitted cubic
+8-bit grid in 238 of 252 cases, by a median of 61%. That is the cubic grid in the picture. It had
+the lower error in the other 14, all at 32 KiB or less, and in the worst case the bricks had twice
+its error. Bricks are also slower to read. Near the surface a query took 4.5 to 6.6 times as long
+as on the refitted cubic grid, as medians over 20 shapes at 8, 32 and 128 KiB.
 [When to use which](docs/brick-continuous.md#when-to-use-which)
 
 <details>
