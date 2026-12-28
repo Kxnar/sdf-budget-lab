@@ -1,6 +1,6 @@
 # SDF Budget Lab
 
-A C++17 solver chooses where to store detail in a 3D signed distance field under a memory budget.
+A C++17 solver chooses where to store detail in a 3D signed distance field under a file size limit.
 
 [![A drilled cube stored in 32 KiB by the solver, a trilinear 8-bit grid and a refitted cubic 8-bit grid, beside the original.](docs/cube-32KiB.png)](https://kxnar.github.io/sdf-budget-lab/)
 

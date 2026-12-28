@@ -195,7 +195,7 @@ Where the surface passes within 0.02 of a leaf face. The jump is the difference 
 
 ### Every shape and limit
 
-Each entry is continuous bricks / version one / fitted grid / plain grid. Errors are multiplied by 1,000. Wrong rays add misses and false hits.
+Each entry is continuous bricks / version one / fitted grid / plain grid. Errors are multiplied by 1,000. Wrong rays add misses and false hits. Percentages are rounded to whole numbers, so 255 of 256 points shows as 100%.
 
 | Shape | KiB | Volume error | Near error | Points inside thin parts kept | Loose pieces | Wrong rays | Bad mesh |
 | :-- | --: | --: | --: | --: | --: | --: | --: |

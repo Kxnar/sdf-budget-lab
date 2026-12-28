@@ -1,6 +1,6 @@
 # Live page
 
-Pick an object, drag the memory budget and compare the C++ solver with an 8-bit grid
+Pick an object, drag the file size and compare the C++ solver with an 8-bit grid
 under the same limit. The page opens on a drilled cube at 32 KiB.
 
 The fields for the six objects were computed beforehand by the native C++ solver. The page
@@ -72,12 +72,12 @@ Near its faces a brick is blended with its neighbours, so the field has no steps
 
 The 8-bit grid is the largest cube of 8-bit samples that fits, with one float32 minimum and scale
 for the whole grid. Its samples get the same least-squares fit as the samples in a brick. It is
-read with trilinear interpolation. The plain grid has the same size and stores the exact distance
-at each sample point, rounded to 8 bits. Its numbers are in How it works. Bytes count each packed
-buffer. They leave out solver tables, texture padding, the lowest sample per grid cell and the GPU
-index of the bricks in reach of each place. That index takes 0.5 to 1.4 MiB in the 66 saved cases,
-more than the fields themselves. It is made from the payload in a worker, for every budget ahead
-of time, and every value is read from the payload.
+read with trilinear interpolation. The plain grid has the same size and stores the original
+shape's field at each sample point, rounded to 8 bits. Its numbers are in How it works. Bytes
+count each packed buffer. They leave out solver tables, texture padding, the lowest sample per
+grid cell and the GPU index of the bricks in reach of each place. That index takes 0.5 to 1.4 MiB
+in the 66 saved cases, more than the fields themselves. It is made from the payload in a worker,
+for every budget ahead of time, and every value is read from the payload.
 
 | Measure | Points |
 |:--|:--|
