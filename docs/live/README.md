@@ -34,7 +34,11 @@ not in Git.
 headless Chromium beside a [native decoder](../../tests/live_native.cpp).
 
 - Every payload matches the hash in the [recorded measurements](../../tests/live_measurements.csv),
-  for six objects at 11 budgets. Bytes and counts match exactly and errors within 1e-12.
+  for six objects at 11 budgets. Bytes, counts, displayed numbers and comparison outcomes
+  must match exactly. The absolute error tolerance is 1e-12 except for the refitted cubic
+  grid on the ring at 4, 6 and 8 KiB. Differences in `hypot` between glibc 2.43 and 2.44
+  affect that fit. The check bounds each difference separately, up to 4e-7 near the
+  surface and 1e-6 across the volume.
 - No payload is larger than its budget. The grid is always the largest that fits.
 - The errors and point counts are recomputed in Node from values decoded by native C++.
   The refitted cubic grid is not in the files, so its numbers are only recorded.
