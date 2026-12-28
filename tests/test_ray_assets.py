@@ -88,4 +88,4 @@ class RayAssets(unittest.TestCase):
 
     def test_size(self):
         self.assertLess(sum(p.stat().st_size for p in DEMO.rglob("*") if p.is_file()), 4_000_000)
-        self.assertLess((ROOT / "docs/ray-view.png").stat().st_size, 3_000_000)
+        self.assertLess((ROOT / "docs/cube-32KiB.png").stat().st_size, 3_000_000)

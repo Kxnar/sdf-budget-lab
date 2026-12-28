@@ -1,15 +1,29 @@
 # SDF Budget Lab
 
-How should you spend 32 KiB to preserve a thin 3D shape?
+A C++17 solver chooses where to store detail in a 3D signed distance field under a file size limit.
 
-A C++17 solver decides where to add detail and how many bits to spend per sample.
-Python experiments measure average error, tail risk and CPU query time.
+[![A drilled cube stored in 32 KiB by the solver, a trilinear 8-bit grid and a refitted cubic 8-bit grid, beside the original.](docs/cube-32KiB.png)](https://kxnar.github.io/sdf-budget-lab/)
 
-![SDF Budget Lab 3D explorer](docs/ray-view.png)
+A drilled cube in 32 KiB. The error is the mean near the surface, as a percentage of the width of
+the box around the cube. The refitted cubic grid has the smoother surface, and at 4 and 8 KiB it
+can have the lower error too, on shapes that fill much of the box.
 
-[Open the field explorer](https://kxnar.github.io/sdf-budget-lab/)
+[Try the live solver](https://kxnar.github.io/sdf-budget-lab/) · [Open the field explorer](https://kxnar.github.io/sdf-budget-lab/explorer/) · [Build the page](docs/live/README.md)
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
+
+## Why not just use an 8-bit grid?
+
+The solver divides space into bricks. A brick is a small block of samples, and bricks can differ in
+size and in bits per sample, so more bytes can go where the shape is thin or detailed. A grid
+spreads its samples evenly.
+
+At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than a refitted cubic
+8-bit grid in 238 of 252 cases, by a median of 61%. That is the cubic grid in the picture. It had
+the lower error in the other 14, all at 32 KiB or less, and in the worst case the bricks had twice
+its error. Bricks are also slower to read. Near the surface a query took 4.5 to 6.6 times as long
+as on the refitted cubic grid, as medians over 20 shapes at 8, 32 and 128 KiB.
+[When to use which](docs/brick-continuous.md#when-to-use-which)
 
 <details>
 <summary>Ring, allocation and error studies</summary>

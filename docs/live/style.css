@@ -1,0 +1,526 @@
+:root {
+    --ink: #1f2024;
+    --muted: #53555a;
+    --yellow: #ffda40;
+    --page: min(92%, 1560px);
+    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: white;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p { margin: 0 }
+button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+}
+button:disabled { cursor: default }
+a { color: inherit; text-underline-offset: 3px }
+a:hover, summary:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 3px solid #2963af; outline-offset: 2px }
+/* Keep the focus ring outside the tick labels and the enlarged canvas. */
+@supports selector(:has(:focus-visible)) {
+    :is(#budget, canvas):focus-visible { outline: none }
+    .ruler:has(:focus-visible), #stage:has(canvas:focus-visible) {
+        outline: 3px solid #2963af;
+        outline-offset: 2px;
+    }
+}
+header, nav, #views, #legend, #legend span, #control, .size, #objects, footer {
+    display: flex;
+    align-items: center;
+}
+header {
+    justify-content: space-between;
+    width: var(--page);
+    margin: auto;
+    min-height: clamp(64px, 8svh, 90px);
+}
+header strong { font-size: 22px; font-weight: 730; letter-spacing: -.045em }
+nav { gap: 24px; font-size: 15px; font-weight: 550 }
+nav a { padding-block: 12px; text-decoration: none }
+nav a:hover { text-decoration: underline }
+h1 {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: clamp(28px, 2.5vw, 40px);
+    letter-spacing: -.046em;
+    font-weight: 655;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+/* Reserve the space between the two result columns for the shared view. */
+.comparison {
+    --side: clamp(260px, 21.5vw, 350px);
+    width: min(86vw, 1560px);
+    margin: auto;
+    display: grid;
+    grid-template-columns: var(--side) 1fr var(--side);
+    align-items: center;
+}
+#stage {
+    position: relative;
+    grid-area: 1 / 2;
+    height: clamp(380px, calc(92svh - 333px), min(48vw, 760px));
+    min-width: 0;
+    isolation: isolate;
+}
+canvas, #split {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+/* The rings have extra vertical space in the camera frame. Scale the whole
+   canvas equally on both sides. Keep the cost key clear of the drawing. */
+#stage[data-shape=orbits] canvas { top: -8%; height: 116% }
+[data-view=cost] #stage canvas { top: 0; height: calc(100% - 32px) }
+header, #views { position: relative; z-index: 1 }
+canvas { touch-action: none; cursor: grab }
+canvas:active { cursor: grabbing }
+#split { pointer-events: none }
+#divider {
+    position: absolute;
+    left: clamp(22px, var(--divider, 50%), 100% - 22px);
+    top: 0;
+    height: 100%;
+    width: 44px;
+    transform: translateX(-50%);
+    cursor: ew-resize;
+    pointer-events: auto;
+    touch-action: none;
+    display: grid;
+    place-items: center;
+}
+#split::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 var(--divider, 50%);
+    transform: translateX(-50%);
+    width: 2px;
+    background: #63656b99;
+}
+#divider span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    position: relative;
+    background: var(--ink);
+    border-radius: 50%;
+    width: 43px;
+    height: 43px;
+    box-shadow: 0 1px 3px #0002, 0 0 0 1px #fffa;
+}
+#divider span::before, #divider span::after {
+    content: "";
+    border: 6px solid transparent;
+    border-left: none;
+    border-right-color: white;
+}
+#divider span::after { transform: rotate(180deg) }
+#legend {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    justify-content: center;
+    gap: 14px;
+    background: #fffffff0;
+    padding: 4px;
+    white-space: nowrap;
+    font-size: 14px;
+    pointer-events: none;
+}
+#legend span { gap: 5px }
+#legend i { width: 12px; height: 12px; background: #204aa6 }
+#legend span:nth-child(3) i { background: #0fc2c4 }
+#legend span:nth-child(4) i { background: #ffd25e }
+#legend span:nth-child(5) i { background: #ff4a25 }
+
+table { grid-area: 1 / 1 / 2 / -1; width: 100%; display: grid; pointer-events: none }
+thead, tbody { display: grid }
+tr { display: grid; align-items: baseline }
+thead tr { grid-template-columns: var(--side) 1fr var(--side) }
+thead th {
+    font-size: clamp(22px, 1.75vw, 28px);
+    font-weight: 620;
+    letter-spacing: -.034em;
+}
+thead th:last-child { grid-column: 3 }
+th, td { padding: 0; pointer-events: auto }
+.large {
+    display: block;
+    font-size: clamp(60px, 4.95vw, 80px);
+    font-weight: 650;
+    letter-spacing: -.05em;
+    line-height: 1.05;
+    margin: 5px auto 8px;
+    width: fit-content;
+    white-space: nowrap;
+}
+.method { display: block; margin-bottom: 12px }
+thead th[data-winner=adaptive]:first-child .large,
+thead th[data-winner=grid]:last-child .large { box-shadow: inset 0 -.13em var(--yellow) }
+.large small { font-size: .7em; font-weight: 600 }
+.note {
+    display: block;
+    margin: auto;
+    max-width: 260px;
+    color: var(--muted);
+    font-size: 17px;
+    font-weight: 460;
+    letter-spacing: normal;
+    text-wrap: balance;
+}
+tbody {
+    margin-top: clamp(24px, 4svh, 42px);
+    gap: clamp(12px, 1.6svh, 18px);
+}
+tbody tr {
+    grid-template-columns: var(--side) 1fr var(--side);
+    font-size: clamp(15px, 1.12vw, 17px);
+}
+tbody th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 430;
+    justify-self: start;
+}
+td { justify-self: end; font-weight: 490; white-space: nowrap }
+tbody tr > :nth-child(-n+2) { grid-area: 1 / 1 }
+tbody tr > :nth-child(n+3), #smooth > * { grid-area: 1 / 3 }
+td[data-winner=adaptive][data-value^=adaptive],
+td[data-winner=grid][data-value^=grid] {
+    font-weight: 700;
+    box-shadow: inset 0 -.32em var(--yellow);
+}
+#views {
+    justify-content: center;
+    gap: 24px;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 510;
+}
+#views button { min-height: 44px }
+#views [aria-pressed=true] { color: var(--ink); font-weight: 670 }
+#views button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px }
+#reset { margin-left: 10px; font-weight: 545 }
+
+/* The ticks sit over the centres of the thumb at its eleven stops. */
+#control {
+    background: var(--yellow);
+    min-height: clamp(90px, 11.5svh, 108px);
+    justify-content: center;
+    gap: min(3vw, 70px);
+}
+.size {
+    width: 22%;
+    max-width: 355px;
+    gap: 18px;
+    font-size: 19px;
+    font-weight: 570;
+}
+output {
+    font-size: clamp(32px, 3.2vw, 54px);
+    letter-spacing: -.05em;
+    font-weight: 660;
+    white-space: nowrap;
+}
+output span { font-size: 1.24em; letter-spacing: -.065em }
+.ruler {
+    --thumb: 50px;
+    --height: 38px;
+    width: min(65%, 1100px);
+    position: relative;
+    display: grid;
+    align-items: center;
+    min-height: 78px;
+}
+#budget {
+    appearance: none;
+    margin: 0;
+    width: 100%;
+    height: 44px;
+    background: transparent;
+    cursor: ew-resize;
+    --track: linear-gradient(to right, var(--ink) var(--filled, 20%), #836b11 var(--filled, 20%));
+    --grip: repeating-linear-gradient(90deg, #ccc 0 2px, transparent 2px 5px)
+        center / 12px 44% no-repeat, linear-gradient(#393939, #191919);
+}
+#budget::-webkit-slider-runnable-track { height: 9px; background: var(--track); border-radius: 9px }
+#budget::-moz-range-track { height: 9px; background: var(--track); border-radius: 9px }
+#budget::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--height);
+    margin-top: calc((9px - var(--height)) / 2);
+    background: var(--grip);
+    border-radius: 10px;
+    box-shadow: 0 2px 3px #65480052, 0 1px 0 #888 inset;
+}
+#budget::-moz-range-thumb {
+    width: var(--thumb);
+    height: var(--height);
+    border: none;
+    background: var(--grip);
+    border-radius: 10px;
+    box-shadow: 0 2px 3px #65480052, 0 1px 0 #888 inset;
+}
+#ticks {
+    position: absolute;
+    inset: 0 calc(var(--thumb) / 2);
+    pointer-events: none;
+    display: flex;
+    justify-content: space-between;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 510;
+}
+#ticks span {
+    width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+}
+#ticks span::before { content: ""; height: 15px; width: 2px; background: currentColor }
+#ticks span:nth-child(even) { font-size: 14px; color: #534711; padding-block: 6px 1px }
+#ticks span:nth-child(even)::before { height: 9px }
+#ticks span[data-selected] { font-weight: 760; color: var(--ink) }
+
+aside {
+    width: var(--page);
+    margin: 11px auto;
+    text-align: center;
+    font-size: clamp(14px, 1.1vw, 17px);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+aside > p:first-child { display: block }
+aside strong { font-weight: 605 }
+.limits { font-size: 14px; color: var(--muted); margin-top: 5px }
+#objects { justify-content: center; gap: 3vw; width: var(--page); margin: auto }
+#objects p { max-width: 135px; font-size: 15px; color: var(--muted) }
+#objects div { display: flex; justify-content: space-between; width: min(43vw, 740px) }
+[data-object] {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    width: 14%;
+    height: 78px;
+    font-size: 14px;
+    gap: 3px;
+    font-weight: 500;
+    border-radius: 13px;
+}
+[data-object]::before {
+    content: "";
+    width: 49px;
+    height: 49px;
+    background: url("shapes.webp") var(--image, 0%) center / 600% 100% no-repeat;
+}
+[data-object=ring] { --image: 20% }
+[data-object=spring] { --image: 40% }
+[data-object=gear] { --image: 60% }
+[data-object=cube] { --image: 80% }
+[data-object=knot] { --image: 100% }
+[data-object]:hover, #upload:hover { background: #fff6cf }
+[data-object][aria-pressed=true] { background: #ffed9c; font-weight: 660 }
+#upload {
+    display: grid;
+    align-content: center;
+    height: 78px;
+    gap: 7px;
+    width: min(32vw, 440px);
+    padding: 4px 12px;
+    border: 1.5px dashed #88898e;
+    border-radius: 11px;
+    font-size: 16px;
+}
+#upload small { font-size: 14px; color: var(--muted); line-height: 1.25; text-wrap: balance }
+u { text-underline-offset: 3px; font-weight: 580 }
+[data-dropping] #upload { background: var(--yellow); border-color: var(--ink) }
+#unavailable, #fitting, #fallback, noscript {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    background: white;
+    text-align: center;
+    padding: 16px;
+    width: min(96%, 420px);
+    overflow-wrap: anywhere;
+}
+#fitting, #unavailable { display: none }
+[data-state=failed] #unavailable { display: block }
+[data-state=loading] #fitting,[data-state=fitting] #fitting {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+}
+[data-state=loading] #fitting :not(label) { display: none }
+:is([data-state=fitting],[data-state=unsupported],[data-state=failed]) :is(canvas, #split, #legend) {
+    visibility: hidden;
+}
+#progressText { font-size: clamp(17px, 1.7vw, 25px); font-weight: 590; letter-spacing: -.02em }
+#fitting small { color: var(--muted); font-size: 15px }
+#progress {
+    appearance: none;
+    width: 100%;
+    height: 12px;
+    border: none;
+    border-radius: 12px;
+    background: #e6e6e6;
+}
+#progress::-webkit-progress-bar { background: #e6e6e6; border-radius: 12px }
+#progress::-webkit-progress-value { background: var(--ink); border-radius: 12px }
+#progress::-moz-progress-bar { background: var(--ink); border-radius: 12px }
+[data-state=fitting] :is(aside strong, #smooth, tbody [data-thin-only], tbody [data-source]) {
+    display: none;
+}
+[data-state=fitting] .large + .note { visibility: hidden }
+#cancel { background: var(--ink); color: white; border-radius: 7px; padding: 8px 18px }
+#error {
+    color: #9e2121;
+    text-align: center;
+    margin: 8px auto;
+    width: var(--page);
+    overflow-wrap: anywhere;
+}
+footer {
+    width: var(--page);
+    margin: 48px auto 32px;
+    justify-content: center;
+    gap: 24px;
+    align-items: baseline;
+}
+footer > a { white-space: nowrap }
+details { max-width: 720px; line-height: 1.58; scroll-margin-top: 28px }
+summary { cursor: pointer; font-weight: 620 }
+details h2 { margin-top: 26px; font-size: 22px; letter-spacing: -.03em }
+details p { margin-block: 14px }
+
+
+@media (max-width: 1250px) {
+    .comparison { width: 94% }
+    .size { width: 24%; gap: 14px; font-size: 17px }
+    .wide { display: none }
+    #objects { gap: 2vw }
+    #objects p { width: 12%; font-size: 14px }
+    #objects div { width: 46% }
+    #upload { width: 38%; font-size: 15px; gap: 4px }
+    #upload small { font-size: 13px }
+}
+@media (max-width: 1150px) {
+    header { flex-wrap: wrap; padding-top: 8px; column-gap: 10px }
+    h1 {
+        position: static;
+        order: 1;
+        transform: none;
+        width: 100%;
+        text-align: center;
+        margin: 6px 0 16px;
+    }
+    #objects { flex-wrap: wrap; justify-content: space-evenly; gap: 12px }
+    #objects div { width: 74% }
+    #objects p { width: 20% }
+    #upload { width: 100%; height: auto; min-height: 60px }
+    #upload small { font-size: 14px }
+    #control { gap: 2vw }
+    output { font-size: 29px }
+    .size { width: 26%; font-size: 16px }
+    .comparison { --side: 240px }
+    tbody tr { font-size: 14px }
+    .note { font-size: 15px }
+    .large { font-size: 54px }
+    #smooth th { max-width: 146px }
+}
+@media (max-width: 940px) {
+    .comparison { display: block; position: relative; width: min(94%, 680px) }
+    #stage { height: min(54vw, 380px) }
+    #split::before { top: 24px }
+    #divider span { width: 36px; height: 36px }
+    thead tr { grid-template-columns: 1fr 1fr; gap: 10px }
+    thead th:last-child { grid-column: 2 }
+    thead th { font-size: 20px }
+    .method { position: absolute; top: 2px; margin: 0; pointer-events: none }
+    th:first-child .method { left: 0 }
+    th:last-child .method { right: 0 }
+    .large { font-size: 42px; margin: 2px auto 4px }
+    .note { font-size: 15px }
+    table { padding-top: 10px }
+    tbody { margin: 14px 0 2px; gap: 5px }
+    tbody tr { grid-template-columns: 1fr 2fr 1fr; font-size: 15px }
+    tbody th, td { justify-self: center; text-align: center }
+    tbody tr > th:first-child, #smooth th { grid-column: 2; max-width: none }
+    tbody th[aria-hidden] { display: none }
+    #smooth th { white-space: nowrap }
+    .wide { display: inline }
+    #control { gap: 20px; min-height: 88px }
+    .size { flex-direction: column; width: 20%; gap: 0; align-items: start; font-size: 16px }
+    output { line-height: 1.1; font-size: clamp(23px, 3.7vw, 32px) }
+    .ruler { width: 69%; --thumb: 38px; --height: 32px; min-height: 70px }
+    #objects { max-width: 700px }
+    footer { flex-wrap: wrap }
+}
+@media (max-width: 600px) {
+    header { padding-top: 4px; min-height: 0 }
+    header strong { font-size: 16px }
+    nav { gap: 10px; font-size: 12px }
+    h1 { font-size: clamp(18px, 5.77vw, 29px); margin: 4px 0 11px }
+    #stage { height: clamp(218px, 61vw, 325px) }
+    #divider span { width: 32px; height: 32px; gap: 4px }
+    #divider span::before, #divider span::after { border-width: 5px; border-left-width: 0 }
+    #legend { font-size: 12px; gap: 7px }
+    #legend span { gap: 3px }
+    #legend i { width: 9px; height: 9px }
+    thead th { font-size: 15px }
+    .large { font-size: 34px }
+    .note { font-size: 13px; line-height: 1.18 }
+    table { padding-top: 5px }
+    /* The two columns share the label on narrow screens. */
+    .method + .note { width: calc(200% + 10px); max-width: none }
+    thead tr { align-items: end }
+    th:last-child .method + .note { display: none }
+    tbody { margin-top: 9px; gap: 3px }
+    tbody tr { font-size: 13px }
+    #views { gap: 16px; font-size: 13px }
+    #views button { min-height: 36px }
+    #reset { margin-left: 6px }
+    #control { min-height: 72px; gap: 3% }
+    .size { font-size: 13px; width: 26% }
+    output { font-size: clamp(18px, 5.2vw, 27px) }
+    .ruler { --thumb: 30px; --height: 27px; width: 65%; min-height: 58px }
+    #ticks { font-size: 13px }
+    #ticks span::before { height: 11px }
+    #ticks span:nth-child(even) { font-size: 0; padding-block: 5px 0 }
+    #ticks span:nth-child(even)::before { height: 6px }
+    aside { font-size: 13px; line-height: 1.22; margin: 6px auto }
+    .limits { font-size: 12px; margin-top: 3px }
+    #objects { width: 94%; gap: 3px }
+    #objects div { order: -1; width: 100% }
+    #objects p { width: 100%; max-width: none; text-align: center; font-size: 12px }
+    [data-object] { width: 15.2%; height: 58px; gap: 2px; font-size: 12px; border-radius: 10px }
+    [data-object]::before { width: 36px; height: 36px }
+    #upload { font-size: 13px; gap: 2px; padding: 4px; min-height: 60px; border-radius: 8px }
+    #upload small { font-size: 12px }
+    footer { font-size: 14px; margin: 18px auto; gap: 16px }
+}
+@media (max-width: 365px) {
+    header strong { font-size: 14px }
+    nav { font-size: 11px; gap: 9px }
+    #views { font-size: 12px; gap: 11px }
+    #legend { gap: 5px; font-size: 11px }
+    .wide { display: none }
+    .large { font-size: 31px }
+    tbody tr { font-size: 12px }
+    #ticks { font-size: 12px }
+}

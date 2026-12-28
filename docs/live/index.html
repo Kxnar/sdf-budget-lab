@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en" data-state="loading" data-view="compare">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>SDF Budget Lab · Storing a 3D shape</title>
+        <meta
+            name="description"
+            content="Compare a C++ solver and an 8-bit grid under the same file size limit."
+        />
+        <link rel="stylesheet" href="style.css" />
+        <script type="module" src="app.js"></script>
+    </head>
+    <body>
+        <header>
+            <strong>SDF Budget Lab</strong>
+            <h1>Storing a 3D shape in <span data-value="budget">32</span> KiB</h1>
+            <nav aria-label="Project">
+                <a href="#how">How it works</a>
+                <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
+                    >Studies</a
+                >
+                <a href="https://github.com/Kxnar/sdf-budget-lab">GitHub</a>
+            </nav>
+        </header>
+        <main>
+            <div class="comparison">
+                <section id="stage" aria-label="3D object" aria-busy="true">
+                    <canvas
+                        id="canvas"
+                        tabindex="0"
+                        aria-label="Drag or use the arrow keys to rotate. Home resets the view."
+                    ></canvas>
+                    <div id="split">
+                        <div
+                            id="divider"
+                            role="slider"
+                            tabindex="0"
+                            aria-label="Solver share of the view"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow="50"
+                        >
+                            <span></span>
+                        </div>
+                    </div>
+                    <div id="legend" hidden>
+                        <span>Bytes per region</span>
+                        <span><i></i>16</span>
+                        <span><i></i>64</span>
+                        <span><i></i>256</span>
+                        <span><i></i>1,024+</span>
+                    </div>
+                    <div id="fitting">
+                        <label id="progressText" for="progress" role="status"
+                            >Loading Drilled cube…</label
+                        >
+                        <small>Your file stays in this browser.</small>
+                        <progress id="progress" max="1" value="0"></progress>
+                        <button id="cancel">Cancel</button>
+                    </div>
+                    <p id="unavailable">Choose another shape or try loading this one again.</p>
+                    <p id="fallback" hidden>
+                        This view needs WebGL 2.
+                        <a href="explorer/">Open the saved fields and slices</a>.
+                    </p>
+                    <noscript>Enable JavaScript for the live solver.</noscript>
+                </section>
+                <table aria-label="Results at the selected file size">
+                    <thead>
+                        <tr>
+                            <th scope="colgroup" colspan="2" data-measure="lead">
+                                <span class="method">Solver</span>
+                                <span class="note">Average error near the surface</span>
+                                <span class="large"
+                                    ><span data-value="adaptive.lead">—</span
+                                    ><small data-value="lead.unit"></small
+                                ></span>
+                                <span class="note" data-value="adaptive.leadNote"></span>
+                            </th>
+                            <th scope="colgroup" colspan="2" data-measure="lead">
+                                <span class="method">8-bit grid (trilinear)</span>
+                                <span class="note">Average error near the surface</span>
+                                <span class="large"
+                                    ><span data-value="grid.lead">—</span
+                                    ><small data-value="lead.unit"></small
+                                ></span>
+                                <span class="note" data-value="grid.leadNote"></span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Bytes used</th>
+                            <td data-value="adaptive.bytes">—</td>
+                            <th aria-hidden="true">Bytes used</th>
+                            <td data-value="grid.bytes">—</td>
+                        </tr>
+                        <tr data-thin-only>
+                            <th scope="row">Thin-part points kept</th>
+                            <td data-value="adaptive.kept" data-measure="kept">—</td>
+                            <th aria-hidden="true">Thin-part points kept</th>
+                            <td data-value="grid.kept" data-measure="kept">—</td>
+                        </tr>
+                        <tr data-source="built-in">
+                            <th scope="row">
+                                Separate pieces
+                                <span class="wide"
+                                    >(original <span data-value="original.pieces">—</span>)</span
+                                >
+                            </th>
+                            <td data-value="adaptive.pieces" data-measure="pieces">—</td>
+                            <th aria-hidden="true">
+                                Separate pieces
+                                <span class="wide"
+                                    >(original <span data-value="original.pieces">—</span>)</span
+                                >
+                            </th>
+                            <td data-value="grid.pieces" data-measure="pieces">—</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Whole-volume error</th>
+                            <td data-value="adaptive.volume" data-measure="volume">—</td>
+                            <th aria-hidden="true">Whole-volume error</th>
+                            <td data-value="grid.volume" data-measure="volume">—</td>
+                        </tr>
+                        <tr id="smooth" hidden>
+                            <th scope="row">Refitted cubic grid, near surface</th>
+                            <td data-value="grid.smooth" data-measure="smooth">—</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="views" role="group" aria-label="View">
+                <button data-view="compare" aria-pressed="true">Compare</button>
+                <button data-view="surface" aria-pressed="false">Solver only</button>
+                <button data-view="cost" aria-pressed="false">Cell cost</button>
+                <button id="reset" title="Reset rotation">Reset view</button>
+            </div>
+            <section id="control" aria-label="File size limit">
+                <div class="size">
+                    <label for="budget">File size</label>
+                    <output for="budget"><span data-value="budget">32</span> KiB</output>
+                </div>
+                <div class="ruler">
+                    <input
+                        id="budget"
+                        type="range"
+                        min="0"
+                        max="10"
+                        value="6"
+                        aria-valuetext="32 KiB"
+                    />
+                    <div id="ticks" aria-hidden="true"></div>
+                </div>
+            </section>
+            <aside>
+                <p>
+                    The C++ solver chooses where to spend its bytes. The 8-bit grid spreads them
+                    evenly.
+                </p>
+                <strong data-value="thinParts" data-thin-only aria-live="polite"></strong>
+                <strong data-source="import" hidden>
+                    <span data-value="name"></span> was fitted in this browser.
+                </strong>
+                <p class="limits">
+                    Lower error is better. Near the surface the solver is lower than the trilinear
+                    grid in all 66 saved cases and lower than the refitted cubic one in 47.
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
+                        >Where the grids win</a
+                    >
+                </p>
+            </aside>
+            <p id="error" role="alert" hidden></p>
+            <section id="objects" aria-label="Choose an object">
+                <p>These six shapes are precomputed.</p>
+                <div role="group" aria-label="Built-in shapes">
+                    <button data-object="orbits" aria-pressed="false" title="Orbital rings">
+                        Orbits
+                    </button>
+                    <button data-object="ring" aria-pressed="false" title="Thin ring">Ring</button>
+                    <button data-object="spring" aria-pressed="false" title="Coil spring">
+                        Spring
+                    </button>
+                    <button data-object="gear" aria-pressed="false" title="Spur gear">Gear</button>
+                    <button data-object="cube" aria-pressed="true" title="Drilled cube">
+                        Cube
+                    </button>
+                    <button data-object="knot" aria-pressed="false" title="Trefoil knot">
+                        Knot
+                    </button>
+                </div>
+                <button id="upload">
+                    <span>Drop an OBJ or STL here or <u>choose a file</u></span>
+                    <small
+                        >In your browser, fitting takes about 10 seconds for 1,000 triangles or 30
+                        seconds for 20,000.</small
+                    >
+                </button>
+                <input id="file" type="file" accept=".obj,.stl" hidden />
+            </section>
+        </main>
+        <footer>
+            <details id="how">
+                <summary>How it works</summary>
+                <p>
+                    Drag the object to rotate it or focus it and use the arrow keys. Shift takes
+                    larger steps. Home resets the rotation. In Compare, drag the divider or use
+                    Left, Right, Home or End on it.
+                </p>
+                <h2>What the numbers mean</h2>
+                <p data-value="headline">—</p>
+                <p>
+                    Near the surface the solver’s mean error is
+                    <span data-value="adaptive.near">—</span> units and the grid’s is
+                    <span data-value="grid.near">—</span> units.
+                </p>
+                <p data-value="errors">—</p>
+                <p>
+                    Both get the same limit and the same least-squares fit. Lower error is better.
+                    <span data-thin-only
+                        >Points kept and separate pieces also depend on how the grid is read. Here
+                        it is read with trilinear interpolation, which is the usual way.</span
+                    >
+                </p>
+                <p>
+                    The page opens on a drilled cube at 32 KiB, straight and centred. The cube was
+                    also moved and tilted. In all 12 positions the solver had a lower error near the
+                    surface than the trilinear grid and the refitted cubic one. Over the whole
+                    volume it was lower in 11. In the position shown here the trilinear grid is
+                    lower, by 1%. Whether something breaks off depends on the position. The
+                    trilinear grid left more than one piece in 5 of the 12, the cubic grid in 1 and
+                    the solver in 2. This position is one of four where the trilinear grid left 9,
+                    the most of all.
+                </p>
+                <p>
+                    The solver has a lower error near the surface than the trilinear grid in all 66
+                    saved cases. The trilinear grid has the lower whole-volume error in 25,
+                    including every object at 8 KiB. On the gear at 8 and 12 KiB it also keeps more
+                    thin-part points. The solver leaves loose pieces around the gear or the cube in
+                    9 of their 22 cases.
+                </p>
+                <p>
+                    These six objects were used to develop the solver. They are not an independent
+                    test.
+                </p>
+                <h2>How the shape is stored</h2>
+                <p>
+                    A signed distance field stores the distance to a surface at each point. Negative
+                    values are inside. Both methods here store samples at the corners of small cells
+                    and blend between them. The graphics card reads the packed bytes and looks along
+                    each ray for the first value below zero.
+                </p>
+                <p>
+                    The solver is written in C++. It divides space with an octree whose leaves are
+                    bricks. A brick is a block of 1 to 64 cells a side that share their corner
+                    samples, stored at 2 to 8 bits each. Bricks can have different sizes, so one
+                    brick can cover a large empty part while many small ones follow a thin part. A
+                    leaf can also store a plane alone, without samples. In the cube at 32 KiB, 502
+                    of the 1,387 leaves do. The solver adds up the squared error of each possible
+                    leaf at the fitting points and picks the set with the lowest sum under the
+                    budget. It does this before the leaves are blended, so the blended error is not
+                    what it minimises. Here it uses
+                    <span data-value="adaptive.leaves">—</span> leaves. The six objects use the same
+                    settings, and so does an imported mesh.
+                </p>
+                <p data-source="built-in">
+                    The fields for the six objects were computed beforehand by the native build of
+                    the solver, at 11 budgets. The page loads them from one file per object and does
+                    no fitting for them.
+                </p>
+                <p data-source="import" hidden>
+                    Your mesh was fitted by the same C++ code, compiled to WebAssembly. Fitting took
+                    <span data-value="fit">—</span> on this device. Choosing and packing the bricks,
+                    building both grids and measuring them took
+                    <span data-value="solve">—</span> for this budget.
+                </p>
+                <p>
+                    The 8-bit grid is the largest cube of 8-bit samples that fits the same budget.
+                    Here that is
+                    <span data-value="grid.side">—</span> samples per side. Its samples get the same
+                    least-squares fit as the samples in a brick. A plain grid stores the original
+                    shape’s field at each sample point, rounded to 8 bits. With the same number of
+                    samples it has an error of <span data-value="plain.near">—</span> near the
+                    surface and <span data-value="plain.volume">—</span> over the whole volume<span
+                        data-thin-only
+                        >, and <span data-value="plain.kept">—</span> thin-part points still
+                        inside</span
+                    >.
+                </p>
+                <p>
+                    Bytes count the packed buffer of each method, without solver memory or GPU
+                    copies. The GPU index alone takes 0.5 to 1.4 MiB in the 66 saved cases. It is
+                    built from the packed bytes when the field is loaded. Thin-part points are known
+                    points inside the thin parts of the original shape, mostly on centre lines. The
+                    page counts those that are still inside the stored shape. The count does not
+                    check thickness, breaks between points or extra pieces. Errors are mean absolute
+                    differences from the original at 4,096 points each, across the box and within
+                    0.02 of the surface. None of these points are used for fitting.
+                </p>
+                <p>
+                    The box is the cube that both methods store. It is two units wide, and the shape
+                    lies inside it. The error near the surface is also shown as a percentage of that
+                    width, so an error of 0.01 units is 0.5%.
+                </p>
+                <h2>Other ways to read the grid</h2>
+                <p>
+                    The grid is read with trilinear interpolation, which blends the eight samples
+                    around a point. Catmull-Rom interpolation blends 64 and is smoother. In a
+                    separate study with 20 other shapes at six sizes, the same grids read that way
+                    left 47 loose pieces instead of 235 and kept 97.5% of the thin-part points
+                    instead of 83.7%. The bricks left 23 and kept 99.6%.
+                </p>
+                <p>
+                    The row for the refitted cubic grid shows the error near the surface when the
+                    samples are fitted again for Catmull-Rom interpolation. The solver is lower than
+                    that grid in 47 of the 66 saved cases. The grid is lower in the other 19, all at
+                    32 KiB or less. The orbital rings at 8 KiB are one of them, and there it also
+                    keeps all 768 points.
+                </p>
+                <p>
+                    A separate study compared the solver with that grid on 42 shapes at six sizes
+                    from 4 to 128 KiB. The six shapes here are among them. It was the 8-bit grid
+                    with the lowest mean error near the surface of the four tested. The solver had a
+                    lower one in 238 of 252 cases, by 61% at the median. The grid was lower in the
+                    other 14, all at 32 KiB or less. In the worst case, the orbital rings at 4 KiB,
+                    the solver had twice its error. The solver's field is also slower to read. Near
+                    the surface a query took 4.5 to 6.6 times as long as on that grid. These are
+                    medians over 20 shapes at 8, 32 and 128 KiB.
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/brick-continuous.md#when-to-use-which"
+                        >When to use which</a
+                    >
+                </p>
+                <h2>What the comparison can miss</h2>
+                <p data-source="built-in">
+                    The original here is made of
+                    <span data-value="original.pieces">—</span>
+                    separate pieces. The solver's version has
+                    <span data-value="adaptive.pieces">—</span> and the 8-bit grid's has
+                    <span data-value="grid.pieces">—</span>. Pieces are counted on a lattice of 129
+                    points per side, so a gap or fragment smaller than 1/64 of a unit can be missed.
+                    Parts that touch count as one. Over the 66 saved cases the solver's count is
+                    closer to the original in 7, the grid's in 8 and the rest are equal. Those 7 are
+                    on the ring, the orbital rings and the cube, and the 8 on the gear and the cube.
+                </p>
+                <p>
+                    Each brick is fitted on its own, so neighbouring bricks can disagree where they
+                    meet. A query near the face of a brick therefore takes a weighted average of the
+                    bricks around it, which leaves no steps. The weight of a brick falls to zero a
+                    quarter of its own cell beyond its face. This makes a query slower than on a
+                    grid. Sharp edges can still look uneven, and a loose fragment can remain. Those
+                    are part of the stored field, so the page draws them as they are.
+                </p>
+                <p>
+                    The grid's result also depends on where its samples land. At 4, 6 and 8 KiB it
+                    keeps 586, 474 and 640 of the 768 points in the orbital rings. The rings were
+                    also moved and tilted at 8 KiB. In all 12 positions the solver kept every point.
+                    The 8-bit grid kept 56% to all of them. In one of the 12 positions it kept every
+                    point, and in the others it lost some. The page uses one of the two positions
+                    nearest the median, the one where the grid keeps more. The refitted cubic grid
+                    also kept every point, and there its error near the surface was lower than the
+                    solver's in all 12.
+                </p>
+                <p>
+                    In Cell cost, lines outline the bricks. Colour shows how many bytes are stored
+                    for each of 512 equal regions of the cube. A region can hold many small bricks,
+                    and a brick that covers several regions is shared out between them.
+                </p>
+                <h2>Using your own mesh</h2>
+                <p>
+                    Your mesh stays on this device. Nothing is uploaded. Fitting takes about 10
+                    seconds for a mesh with 1,000 triangles and about 30 seconds for one with
+                    20,000.
+                </p>
+                <p>
+                    For your own mesh, use a closed one with consistent face directions, up to 4 MiB
+                    and 20,000 triangles. Use OBJ triangles or convex quads with at most 60,000
+                    vertices, or a single ASCII or binary STL solid. Its thin parts are not known,
+                    so only bytes and errors are shown. Self-intersections can give wrong signs.
+                </p>
+                <p>
+                    <a
+                        href="https://github.com/Kxnar/sdf-budget-lab/blob/main/src/apps/live_geometry.hpp"
+                        >Shape definitions</a
+                    >
+                    ·
+                    <a href="https://github.com/Kxnar/sdf-budget-lab/blob/main/docs/live/README.md"
+                        >Checks and limits</a
+                    >
+                    ·
+                    <a href="https://github.com/Kxnar/sdf-budget-lab#where-should-the-next-byte-go"
+                        >Published studies</a
+                    >
+                </p>
+            </details>
+            <a href="explorer/">Field explorer</a>
+        </footer>
+    </body>
+</html>
