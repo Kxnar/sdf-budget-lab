@@ -34,3 +34,11 @@ and normal errors. A correct component count alone cannot rule out lost
 geometry. No speedup claim is required. Report source sampling, encoding
 and complete extraction costs separately on one CPU thread, including
 all retries. Never include topology verification in extraction time.
+
+## Additional control
+
+During a first pass, the all-sign patch on the same field exceeded the
+remaining space even on the knot at 128 KiB. Also let that control refit
+with the same 64-byte doubling rule up to half the cap. Score it over
+budget if the last attempt still fails. Keep the original all-sign
+comparison and criteria unchanged.
