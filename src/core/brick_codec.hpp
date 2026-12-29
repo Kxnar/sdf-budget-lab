@@ -83,13 +83,21 @@ struct Stencil {
         base = i[0] + dy * i[1] + dz * i[2];
     }
 
-    template <class Pair> double blend(Pair pair) const {
+    template <class Pair> double blend(Pair pair, Vec3* gradient = nullptr) const {
         const auto row = [&](std::uint32_t i) {
             const auto [a, b] = pair(i);
-            return a + (b - a) * t.x;
+            return std::pair<double, double>{a + (b - a) * t.x, b - a};
         };
-        const double a = row(base), b = row(base + dy), c = row(base + dz), d = row(base + dy + dz);
+        const auto [a, ax] = row(base);
+        const auto [b, bx] = row(base + dy);
+        const auto [c, cx] = row(base + dz);
+        const auto [d, dx] = row(base + dy + dz);
         const double low = a + (b - a) * t.y, high = c + (d - c) * t.y;
+        if (gradient) {
+            // Reuse the four decoded rows. These derivatives are with respect to t.
+            const double lx = ax + (bx - ax) * t.y, hx = cx + (dx - cx) * t.y;
+            *gradient = {lx + (hx - lx) * t.z, (b - a) + ((d - c) - (b - a)) * t.z, high - low};
+        }
         return low + (high - low) * t.z;
     }
 };
@@ -114,12 +122,16 @@ inline Header read_header(const unsigned char* p, const Layout& layout, double d
     return h;
 }
 
-// The value of one leaf at a point in its own coordinates.
+// The value and optional derivative of one leaf in its own coordinates.
+template <bool Differentiate = false>
 inline double leaf_value(const std::vector<unsigned char>& data, std::size_t at, unsigned char kind,
-                         Vec3 u, double domain, double width) {
+                         Vec3 u, double domain, double width, Vec3* gradient = nullptr) {
     const auto& layout = layouts()[kind];
     const auto header = read_header(&data[at], layout, domain, width);
     double value = header.plane(u);
+    if constexpr (Differentiate) {
+        *gradient = {header.slope[0], header.slope[1], header.slope[2]};
+    }
     if (layout.cells) {
         const unsigned char* codes = &data[at + layout.header];
         const unsigned mask = (1u << layout.bits) - 1;
@@ -139,7 +151,12 @@ inline double leaf_value(const std::vector<unsigned char>& data, std::size_t at,
             word >>= bit % 8;
             return std::pair<double, double>(int(word & mask), int((word >> layout.bits) & mask));
         };
-        value += header.step * Stencil(u, layout.cells).blend(pair);
+        Vec3 residual;
+        value +=
+            header.step * Stencil(u, layout.cells).blend(pair, Differentiate ? &residual : nullptr);
+        if constexpr (Differentiate) {
+            *gradient = *gradient + residual * (header.step * layout.cells);
+        }
     }
     return value;
 }

@@ -74,6 +74,11 @@ void check_reader(const BrickField& field, const std::vector<Vec3>& points) {
         const double expected = field.query_blended(points[i]);
         check(same_bits(reader.query_blended(points[i]), expected), "Reader keeps every bit");
         check(same_bits(batch[i], expected), "Batch keeps every bit");
+        if (i % 31 == 0) {
+            const auto sample = reader.sample_blended(points[i]);
+            check(same_bits(sample.value, expected), "Gradient walk keeps every value bit");
+            check(std::isfinite(norm(sample.gradient)), "Finite gradient at faces and edges");
+        }
     }
 }
 
@@ -510,6 +515,89 @@ void reader() {
     }
 }
 
+void gradients() {
+    // Two constant half-boxes. The entire derivative comes from blending.
+    std::vector<unsigned char> planes{0, 1, 1, 1, 1, 1, 1, 1, 1, 13, 0, 0, 0};
+    for (unsigned c = 0; c < 8; ++c) {
+        planes.insert(planes.end(), {0, static_cast<unsigned char>(2 * (c & 1)), 0, 0, 0});
+    }
+    const BrickReader pair{BrickField(planes)};
+    for (double x : {-.25, -.125, 0., .125, .25}) {
+        const auto hit = pair.sample_blended({x, 0, -.5});
+        const double slope = std::abs(x) < .25 ? .25 : 0.;
+        check(hit.value == .0625 + .25 * x, "Linear transition between constant leaves");
+        check(norm(hit.gradient - Vec3{slope, 0, 0}) == 0, "Flat convention at fade ends");
+    }
+
+    // One 2x2x2 brick with a kink at x=0. Each code unit means 2 world units.
+    std::vector<unsigned char> kink{15, 0, 0, 24, 0, 0, 0};
+    for (int i = 0; i < 9; ++i) {
+        kink.insert(kink.end(), {0, 1, 3});
+    }
+    const BrickReader single{BrickField(kink)};
+    for (double x : {-1., -.5, 0., .5, 1.}) {
+        const auto hit = single.sample_blended({x, .5, 1.});
+        check(norm(hit.gradient - Vec3{x < 0 ? 2. : 4., 0, 0}) == 0, "Upper cell at a knot");
+    }
+
+    for (Vec3 p : {Vec3{-1.0001, 0, 0}, Vec3{0, std::nan(""), 0}}) {
+        try {
+            single.sample_blended(p);
+            check(false, "Gradient outside domain");
+        } catch (const std::out_of_range&) {
+        }
+    }
+
+    // Independent finite differences on the plain reader. Non-cubic extents
+    // expose confusion between the header's scale and the coordinate transform.
+    const Box box{{-2, -1, -.125}, {2, 1, .375}};
+    const auto compare = [&](const BrickField& field, Vec3 p) {
+        const BrickReader reader(field);
+        const auto sample = reader.sample_blended(p);
+        check(same_bits(sample.value, field.query_blended(p)), "Sample matches plain reader");
+        for (int k = 0; k < 3; ++k) {
+            Vec3 h;
+            h[k] = (box.hi[k] - box.lo[k]) * 0x1p-23;
+            const double delta =
+                (field.query_blended(p + h) - field.query_blended(p - h)) / (2 * h[k]);
+            check(std::abs(sample.gradient[k] - delta) < 3e-7 * (1 + std::abs(delta)),
+                  "Gradient agrees with independent differences away from knots");
+        }
+    };
+    std::mt19937_64 rng(318);
+    for (unsigned k = 1; k < brick_kind_count(); ++k) {
+        const auto kind = static_cast<unsigned char>(k);
+        const auto layout = brick_kind(kind);
+        std::vector<unsigned char> payload(1 + brick_size(kind));
+        payload[0] = kind;
+        for (std::size_t i = 1; i < payload.size(); ++i) {
+            payload[i] = static_cast<unsigned char>(rng());
+        }
+        if (layout.cells) {
+            payload[3] = 91;
+            const unsigned n = layout.cells + 1;
+            const unsigned bits = n * n * n * layout.bits % 8;
+            if (bits) {
+                payload.back() &= (1u << bits) - 1;
+            }
+        }
+        const BrickField root(std::move(payload), box);
+        for (int j = 0; j < 8; ++j) {
+            compare(root, box.point({unit(rng), unit(rng), unit(rng)}));
+        }
+    }
+
+    const BrickTree tree(ball, draw(ball, 3000, 19, box), small(), box);
+    const BrickField adaptive(ball, tree, brick_allocate(tree, 1400));
+    for (const auto& leaf : adaptive.leaves()) {
+        for (int k = 0; k < 3; ++k) {
+            Vec3 u{.3263, .6737, .4291};
+            u[k] = .9961;
+            compare(adaptive, leaf.first.point(u));
+        }
+    }
+}
+
 void ordered_ties() {
     // So few points that most cells hold none, where every layout ties at zero.
     auto options = small();
@@ -617,6 +705,7 @@ int main() {
         round_trip();
         blending();
         reader();
+        gradients();
         ordered_ties();
         hostile();
         settings();

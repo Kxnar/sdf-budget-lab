@@ -10,6 +10,14 @@ Drilled cube at 32 KiB. Near-surface MAE is expressed as a percentage of the bou
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
+## Surface normals in one pass
+
+The C++ reader now returns the distance and its gradient in one octree walk.
+Across six shapes at three budgets it was a median **4.66× faster** than six-point
+central differences and **3× faster** than a four-point estimate on one CPU core.
+All 73,728 distances matched the original reader bit for bit.
+[Code, timings and accuracy](docs/brick-gradients.md)
+
 ## Adaptive bricks vs. refitted cubic grid
 
 At equal byte limits from 4 to 128 KiB, bricks had a lower near-surface error than a refitted cubic

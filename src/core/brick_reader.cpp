@@ -1,5 +1,6 @@
 #include "sdf/brick_reader.hpp"
 #include "brick_codec.hpp"
+#include <type_traits>
 
 namespace sdf {
 using namespace detail;
@@ -45,6 +46,11 @@ struct BrickReader::Blend {
     double sum{}, total{};
     std::uint32_t at{};
     unsigned char kind{}, depth{};
+};
+
+// Derivatives of the numerator and denominator in unit-box coordinates.
+struct BrickReader::GradientBlend : Blend {
+    Vec3 dsum{}, dtotal{};
 };
 
 // A leaf and its place: `index` counts leaves of its own size from the domain's corner.
@@ -112,21 +118,32 @@ BrickReader::BrickReader(BrickField field)
 }
 
 namespace {
-inline double fade(Vec3 u, unsigned char kind) {
+inline double fade(Vec3 u, unsigned char kind, Vec3* gradient = nullptr) {
     // One well inside the leaf, a half on its faces, zero at the end of its reach.
     const double slope = fade_slope[kind];
-    double weight = 1;
+    Vec3 w;
     for (int k = 0; k < 3; ++k) {
-        weight *= std::clamp(.5 + std::min(u[k], 1 - u[k]) * slope, 0., 1.);
+        w[k] = std::clamp(.5 + std::min(u[k], 1 - u[k]) * slope, 0., 1.);
     }
-    return weight;
+    if (gradient) {
+        const auto derivative = [&](int k) {
+            if (w[k] == 0 || w[k] == 1) {
+                return 0.;
+            }
+            return u[k] < .5 ? slope : -slope;
+        };
+        *gradient = {derivative(0) * w.y * w.z, derivative(1) * w.x * w.z,
+                     derivative(2) * w.x * w.y};
+    }
+    return w.x * w.y * w.z;
 }
 } // namespace
 
 // Adds the leaves in reach, in the order of BrickField::gather, so that sums round
 // in the same way: neighbours that split off first, then the leaf the point is in.
+template <class Accumulator>
 void BrickReader::gather(const Point& p, unsigned depth, std::uint32_t at, unsigned char kind,
-                         Blend& blend) const {
+                         Accumulator& blend) const {
     struct Turn {
         std::uint32_t at;
         unsigned depth, home, near;
@@ -183,11 +200,19 @@ void BrickReader::gather(const Point& p, unsigned depth, std::uint32_t at, unsig
         return p.u[int(k)] * powers[depth] - double(std::int64_t(p.path[k] >> 1 >> (63 - depth)));
     };
     const Vec3 u{inside(0), inside(1), inside(2)};
-    const double weight = fade(u, kind);
+    constexpr bool gradient = std::is_same_v<Accumulator, GradientBlend>;
+    Vec3 dw, dv;
+    const double weight = fade(u, kind, gradient ? &dw : nullptr);
     if (weight > 0) {
-        blend.sum +=
-            weight * leaf_value(field_.payload(), at, kind, u, scale_, scale_ / powers[depth]);
+        const double value = leaf_value<gradient>(field_.payload(), at, kind, u, scale_,
+                                                  scale_ / powers[depth], gradient ? &dv : nullptr);
+        blend.sum += weight * value;
         blend.total += weight;
+        if constexpr (gradient) {
+            // A unit displacement in the box is 2^depth units in this leaf.
+            blend.dsum = blend.dsum + (dv * weight + dw * value) * powers[depth];
+            blend.dtotal = blend.dtotal + dw * powers[depth];
+        }
     }
     blend.at = at;
     blend.kind = kind;
@@ -212,6 +237,20 @@ BrickReader::Blend BrickReader::blend(const Point& p) const {
 double BrickReader::query_blended(Vec3 p) const {
     const Blend found = blend(locate(p));
     return found.sum / found.total;
+}
+
+BrickReader::Sample BrickReader::sample_blended(Vec3 p) const {
+    GradientBlend found;
+    const unsigned char kind = field_.payload()[0];
+    gather(locate(p), 0, kind == brick_branch ? 0 : 1, kind, found);
+    const double value = found.sum / found.total;
+    // Differentiate the normalized blend, including the changing sum of weights.
+    Vec3 gradient = (found.dsum - found.dtotal * value) * (1 / found.total);
+    const Vec3 extent = field_.domain().hi - field_.domain().lo;
+    for (int k = 0; k < 3; ++k) {
+        gradient[k] /= extent[k];
+    }
+    return {value, gradient};
 }
 
 // A leaf and every leaf that can reach into it, with the box each one reaches.

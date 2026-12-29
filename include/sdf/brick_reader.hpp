@@ -23,6 +23,7 @@ class BrickReader {
 
     struct Point;
     struct Blend;
+    struct GradientBlend;
     struct Leaf;
     struct Surroundings;
 
@@ -31,8 +32,9 @@ class BrickReader {
     std::vector<Branch> branches_;
 
     Point locate(Vec3 p) const;
+    template <class Accumulator>
     void gather(const Point& p, unsigned depth, std::uint32_t at, unsigned char kind,
-                Blend& blend) const;
+                Accumulator& blend) const;
     Blend blend(const Point& p) const;
     void list_neighbours(Surroundings& s, std::uint32_t at, Vec3 corner, unsigned char depth) const;
     void surround(Surroundings& s, const Point& p, const Blend& walked) const;
@@ -42,6 +44,18 @@ class BrickReader {
     explicit BrickReader(BrickField field);
 
     double query_blended(Vec3 p) const;
+
+    struct Sample {
+        double value;
+        Vec3 gradient;
+    };
+
+    // Value and world-space gradient in one walk. The gradient is not normalized.
+    // At a cell knot use the cell on the upper side (last cell at the outer edge).
+    // At the ends of a fade use its flat side. A unique derivative need not exist
+    // at these points. An outside point throws, just as for query_blended.
+    Sample sample_blended(Vec3 p) const;
+
     // Many points at once, in any order. Faster when points that follow each other
     // often share a leaf, as on the grid of a mesher.
     void query_blended(const Vec3* points, double* values, std::size_t count) const;
