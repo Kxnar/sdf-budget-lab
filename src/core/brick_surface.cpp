@@ -1,4 +1,4 @@
-#include "sdf/brick_surface.hpp"
+#include "sdf/brick_topology.hpp"
 
 namespace sdf {
 namespace {
@@ -155,12 +155,9 @@ Surface extract_surface_slices(const SliceSampler& fill, unsigned cells, Box dom
     return mesh;
 }
 
-BrickSurface extract_brick_surface(const BrickReader& reader, unsigned cells) {
+namespace {
+void add_normals(BrickSurface& result, const BrickReader& reader) {
     const auto& domain = reader.field().domain();
-    BrickLattice lattice(reader.field(), cells);
-    BrickSurface result;
-    result.mesh = extract_surface_slices(
-        [&](unsigned z, double* out) { lattice.sample_slice(z, out); }, cells, domain);
     result.normals.reserve(result.mesh.vertices.size());
     for (auto p : result.mesh.vertices) {
         // Rounding an interpolation on a boundary can take it a ULP outside.
@@ -171,6 +168,35 @@ BrickSurface extract_brick_surface(const BrickReader& reader, unsigned cells) {
         const double length = norm(gradient);
         result.normals.push_back(length ? gradient * (1 / length) : Vec3{});
     }
+}
+} // namespace
+
+BrickSurface extract_brick_surface(const BrickReader& reader, unsigned cells) {
+    const auto& domain = reader.field().domain();
+    BrickLattice lattice(reader.field(), cells);
+    BrickSurface result;
+    result.mesh = extract_surface_slices(
+        [&](unsigned z, double* out) { lattice.sample_slice(z, out); }, cells, domain);
+    add_normals(result, reader);
+    return result;
+}
+
+BrickSurface extract_brick_surface(const BrickReader& reader, const BrickSignPatch& patch) {
+    const auto& domain = reader.field().domain();
+    const unsigned cells = patch.cells(), n = cells + 1;
+    BrickLattice lattice(reader.field(), cells);
+    auto it = patch.flips().begin();
+    BrickSurface result;
+    result.mesh = extract_surface_slices(
+        [&](unsigned z, double* out) {
+            lattice.sample_slice(z, out);
+            while (it != patch.flips().end() && *it < (z + 1) * n * n) {
+                auto& value = out[*it++ - z * n * n];
+                value = value == 0 ? -1e-14 * domain.scale() : -value;
+            }
+        },
+        cells, domain);
+    add_normals(result, reader);
     return result;
 }
 } // namespace sdf

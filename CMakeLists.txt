@@ -20,6 +20,7 @@ add_library(sdf_core
   src/core/brick_reader.cpp
   src/core/brick_lattice.cpp
   src/core/brick_surface.cpp
+  src/core/brick_topology.cpp
   src/core/brick_solver.cpp
   src/core/field.cpp
   src/core/metrics.cpp
@@ -113,6 +114,8 @@ sdf_benchmark(sdf_brick_continuity brick_continuity.cpp)
 sdf_benchmark(sdf_brick_speed brick_speed.cpp)
 sdf_benchmark(sdf_brick_gradients brick_gradients.cpp)
 sdf_benchmark(sdf_brick_meshing brick_meshing.cpp)
+sdf_benchmark(sdf_brick_topology brick_topology.cpp)
+sdf_benchmark(sdf_brick_diagonals brick_diagonals.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(sdf_brick_bench PRIVATE Threads::Threads)
 target_link_libraries(sdf_brick_continuity PRIVATE Threads::Threads)
@@ -168,6 +171,7 @@ if(BUILD_TESTING)
   sdf_test(sdf_precision_tests test_precision.cpp sdf_core sdf_precision_correctness)
   sdf_test(sdf_brick_tests test_brick.cpp sdf_core sdf_brick_correctness)
   sdf_test(sdf_brick_surface_tests test_brick_surface.cpp sdf_core sdf_brick_surface_correctness)
+  sdf_test(sdf_brick_topology_tests test_brick_topology.cpp sdf_core sdf_brick_topology_correctness)
   sdf_test(sdf_brick_solver_tests test_brick_solver.cpp sdf_core sdf_brick_solver_correctness)
   sdf_test(sdf_brick_grid_tests test_brick_grid.cpp sdf_core sdf_brick_grid_correctness)
   target_include_directories(sdf_brick_grid_tests PRIVATE src/apps)

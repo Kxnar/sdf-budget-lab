@@ -19,6 +19,11 @@ All 18 meshes and their vertex normals matched the original pipeline bit for bit
 At 16 cells, setup made it slower for all six 128 KiB fields.
 [How it works, timings and shape errors](docs/brick-meshing.md)
 
+An optional [topology patch](docs/brick-topology.md) cut mismatches with
+the source mesh from **7 of 18 to zero** at 128 cells per axis. It used
+6–185 bytes inside each budget and sampled the source at encoding time.
+It preserves the chosen grid’s topology, including sampling errors.
+
 ## Surface normals in one pass
 
 The C++ reader now returns the distance and its gradient in one octree walk.
