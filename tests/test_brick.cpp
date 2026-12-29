@@ -1,4 +1,4 @@
-#include "sdf/brick_reader.hpp"
+#include "sdf/brick_surface.hpp"
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -63,6 +63,24 @@ std::vector<Vec3> rows(const Box& box, int side) {
                        double(i / side / side) / (side - 1)}));
     }
     return result;
+}
+
+// Read backwards so a hidden dependence on slice order fails as well.
+void check_lattice(const BrickField& field, unsigned cells) {
+    BrickLattice lattice(field, cells);
+    const unsigned n = cells + 1;
+    std::vector<double> plane(n * n);
+    for (unsigned z = n; z-- > 0;) {
+        lattice.sample_slice(z, plane.data());
+        for (unsigned y = 0; y < n; ++y) {
+            for (unsigned x = 0; x < n; ++x) {
+                const auto p =
+                    field.domain().point({double(x) / cells, double(y) / cells, double(z) / cells});
+                check(same_bits(field.query_blended(p), plane[y * n + x]),
+                      "Lattice keeps every bit");
+            }
+        }
+    }
 }
 
 // The reader, one point at a time and in a batch, against the plain decoder.
@@ -436,6 +454,7 @@ void blending() {
     check(deep.query_blended({1, 1, 1}) == 0 && deep.query_blended({0, 0, 0}) == 0, "Deep payload");
     check_reader(deep, {{1, 1, 1}, {1, 1, 1}, {0, 0, 0}, {1 - 1e-9, 1, 1 - 1e-12}, {.5, 1, 1}});
     check_reader(deep, rows({}, 17));
+    check_lattice(deep, 16);
     for (Vec3 p : {Vec3{1.1, 0, 0}, Vec3{0, std::nan(""), 0}}) {
         bool caught = false;
         try {
@@ -457,6 +476,8 @@ void reader() {
             // 65 nodes fall on every face, edge and corner. 50 fall on few of them.
             check_reader(field, rows(box, 65));
             check_reader(field, rows(box, 50));
+            check_lattice(field, 32);
+            check_lattice(field, 29);
             const auto leaves = field.leaves();
             std::vector<Vec3> points;
             for (int i = 0; i < 4000; ++i) {
@@ -495,6 +516,7 @@ void reader() {
         }
     }
     check_reader(BrickField(crowd), rows({}, 65));
+    check_lattice(BrickField(crowd), 32);
     // A batch may be empty, and rejects a point outside.
     const BrickField plane({1, 0, 1, 2, 3, 4});
     check_reader(plane, rows({}, 9));
@@ -582,6 +604,7 @@ void gradients() {
             }
         }
         const BrickField root(std::move(payload), box);
+        check_lattice(root, 11);
         for (int j = 0; j < 8; ++j) {
             compare(root, box.point({unit(rng), unit(rng), unit(rng)}));
         }

@@ -10,6 +10,15 @@ Drilled cube at 32 KiB. Near-surface MAE is expressed as a percentage of the bou
 
 [Mesh and ray checks](docs/guarded.md) · [Allocation bounds](docs/allocation-bounds.md) · [CPU benchmarks](docs/cpu-benchmark.md#how-fast-can-the-packed-field-run)
 
+## Meshing with vertex normals
+
+At 128 cells per axis, streaming the octree into a triangle mesh cut median
+CPU time from 319 to 61 ms. Against the fastest of four controls in each
+round, median speedups were **3.49× and 3.61×** in two single-core runs.
+All 18 meshes and their vertex normals matched the original pipeline bit for bit.
+At 16 cells, setup made it slower for all six 128 KiB fields.
+[How it works, timings and shape errors](docs/brick-meshing.md)
+
 ## Surface normals in one pass
 
 The C++ reader now returns the distance and its gradient in one octree walk.

@@ -21,5 +21,9 @@ struct SurfaceTopology {
 
 // Six conforming tetrahedra per cube. Shared lattice-edge vertices are indexed.
 Surface extract_surface(const Distance& field, unsigned cells, Box domain = {});
+// Same tetrahedra, streaming two planes. fill(z, out) must write (cells+1)^2
+// distances in row-major order, x fastest. Called once per z in increasing order.
+using SliceSampler = std::function<void(unsigned z, double* out)>;
+Surface extract_surface_slices(const SliceSampler& fill, unsigned cells, Box domain = {});
 SurfaceTopology surface_topology(const Surface& surface);
 } // namespace sdf
